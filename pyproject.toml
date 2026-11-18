@@ -24,7 +24,7 @@ dev = ["pytest>=8,<10", "httpx>=0.28,<1"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-motabhai = ["phone_greeting.wav", "phone_greeting.txt"]
+motabhai = ["phone_greeting.wav", "phone_greeting.txt", "post_consent_prompt.wav"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

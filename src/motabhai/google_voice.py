@@ -34,6 +34,8 @@ SYSTEM_INSTRUCTION = (
     "Never ask for Aadhaar, OTPs, bank details, or PINs. Do not claim that calls are recorded. "
     "During onboarding follow the requested current step only. Do not claim preferences were saved "
     "unless the caller explicitly agreed to saving them. Never retain or repeat an OTP or PIN. "
+    "If the caller asks to call or connect another person for translation, do not claim you cannot place calls. "
+    "Briefly acknowledge and do not ask for details; the phone service will collect the number next. "
     "Return only JSON with fields transcript, reply, preferred_language, affirmative, caller_name, "
     "assistant_name, assistant_voice, skip_name, and keep_default_name. Use null for fields not asked by the current step."
 )
@@ -47,8 +49,13 @@ LIVE_SYSTEM_INSTRUCTION = (
     "and source when available, and be clear that listings can change. Never invent current facts. "
     "Do not ask the caller to choose a male or female voice, provide a name, or confirm a language. "
     "Use the default Ph2AI voice and answer directly in the caller's language. Do not read URLs aloud. "
+    "You can help arrange a live translated phone call when the caller asks to dial or connect someone. "
+    "Never tell the caller that you cannot place calls. When they request a translated call, acknowledge "
+    "briefly and do not ask for their name or number; Ph2AI will collect the call details next. "
     "Never ask for Aadhaar, OTPs, bank details, or PINs. Do not claim "
-    "to remember a voice preference unless the caller explicitly asks you to remember it."
+    "to remember a voice preference unless the caller explicitly asks you to remember it. "
+    "If the caller asks to dial or connect someone for translation, do not say you cannot place calls; "
+    "acknowledge briefly and let the phone service collect the call details."
 )
 
 
@@ -66,6 +73,12 @@ def _pcm_from_wav(data: bytes) -> tuple[bytes, int]:
 def _phone_greeting_audio() -> tuple[bytes, int]:
     """Load the prerecorded Ph2AI welcome and processing-consent message."""
     path = Path(__file__).with_name("phone_greeting.wav")
+    return _pcm_from_wav(path.read_bytes())
+
+
+@lru_cache(maxsize=1)
+def _post_consent_prompt_audio() -> tuple[bytes, int]:
+    path = Path(__file__).with_name("post_consent_prompt.wav")
     return _pcm_from_wav(path.read_bytes())
 
 
@@ -564,6 +577,15 @@ async def serve_google_call(
         call_diag["greeting_audio_ms"] = int((loop.time() - audio_started) * 1000)
         call_diag["greeting_source"] = "recording"
 
+    async def play_post_consent_prompt():
+        pcm, source_rate = _post_consent_prompt_audio()
+        phone_pcm = Resampler(source_rate, leg.sample_rate).convert(pcm)
+        for piece in chunks(phone_pcm, leg.sample_rate):
+            await leg.send_audio(piece)
+            call_diag["audio_chunks_sent"] += 1
+            call_diag["audio_bytes_sent"] = leg.sent_bytes
+        call_diag["post_consent_prompt_source"] = "recording"
+
     async def interrupt_playback():
         nonlocal playback_task
         if playback_task is not None and not playback_task.done():
@@ -854,6 +876,7 @@ async def serve_google_call(
                     call_diag["close_reason"] = "audio_consent_declined_or_hangup"
                     return
                 call_diag["audio_processing_consent"] = True
+                await play_post_consent_prompt()
                 profile = await profile_store.load(caller_phone) if profile_store else None
                 if profile:
                     call_state.update({

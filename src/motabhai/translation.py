@@ -37,6 +37,14 @@ _LANGUAGE_CODES = {
     "ml": "ml-IN", "or": "or-IN", "es": "es", "ar": "ar",
 }
 _LANGUAGE_DETECTION_CODES = ", ".join(sorted(_LANGUAGE_CODES))
+_LANGUAGE_NAMES = {
+    "english": "en-IN", "hindi": "hi-IN", "gujarati": "gu-IN",
+    "tamil": "ta-IN", "telugu": "te-IN", "marathi": "mr-IN",
+    "french": "fr-FR", "german": "de-DE", "urdu": "ur",
+    "bengali": "bn-IN", "punjabi": "pa-IN", "kannada": "kn-IN",
+    "malayalam": "ml-IN", "oriya": "or-IN", "odia": "or-IN",
+    "spanish": "es", "arabic": "ar",
+}
 
 
 def _language_tag(value) -> str | None:
@@ -45,6 +53,8 @@ def _language_tag(value) -> str | None:
     value = value.strip().replace("_", "-")
     if value in _LANGUAGE_CODES.values():
         return value
+    if value.casefold() in _LANGUAGE_NAMES:
+        return _LANGUAGE_NAMES[value.casefold()]
     return _LANGUAGE_CODES.get(value.casefold().split("-", 1)[0])
 
 
@@ -100,6 +110,7 @@ class TranslationCall:
     recipient_language: str
     caller_name: str
     recipient_name: str
+    recipient_language_override: str | None
     caller_voice: str | None
     recipient_voice: str | None
     caller_leg: ExotelLeg
@@ -136,6 +147,9 @@ class TranslationCallManager:
             return False
         normalized = " ".join(text.casefold().split())
         patterns = (
+            r"\b(help|want|need|could you|can you)\b.{0,50}\b(call|dial|phone|ring|connect)\b",
+            r"\b(call|dial|phone|ring)\b.{0,50}\b(any number|a number|this number|that number|"
+            r"third party|someone|anyone)\b",
             r"\b(call|dial|phone|ring)\b.{0,100}\b(wife|husband|mother|mom|father|dad|"
             r"friend|person|number|someone|with|translate|translation)\b",
             r"\b(wife|husband|mother|mom|father|dad|friend)\b.{0,80}\b(call|dial|phone)\b",
@@ -170,10 +184,30 @@ class TranslationCallManager:
             )
             return None
         call_diag["translation_ready"] = True
+        await self._say(
+            caller_leg, client,
+            "Okay, I can help with that. Please dial the full number with its country code, then press pound. "
+            "For India, start with plus nine one. Or say the full number and, if you know it, their language.",
+        )
+        fields = await self._collect_phone_input(websocket, caller_leg, client)
+        recipient_name = _clean_name(fields.get("recipient_name"))
+        raw_number = fields.get("phone_number")
+        destination = _normalize_spoken_number(raw_number)
+        if not destination:
+            await self._say(caller_leg, client,
+                            "I didn't get the full number. Please say it, or dial it with country code and press pound.")
+            fields = await self._collect_phone_input(websocket, caller_leg, client)
+            destination = _normalize_spoken_number(fields.get("phone_number"))
+            recipient_name = _clean_name(fields.get("recipient_name"))
+            if not destination:
+                await self._say(caller_leg, client, "I still couldn't get the number, so I didn't place the call.")
+                return None
+        recipient_language = _language_tag(fields.get("language"))
+
         caller_name = _clean_name(call_state.get("caller_name"))
         if not caller_name:
             await self._say(caller_leg, client,
-                            "I don't have your name saved. What name should I use when I call them?")
+                            "What name should I use when I introduce you?")
             fields = await self._collect_spoken_fields(
                 websocket, caller_leg, client,
                 "Return JSON with a single field name. Extract only the caller's stated name. "
@@ -193,23 +227,21 @@ class TranslationCallManager:
                 await self._say(caller_leg, client, "I couldn't get your name, so I didn't place the call.")
                 return None
 
-        await self._say(
-            caller_leg, client,
-            "Who would you like me to call? Please say their name and phone number, including country code.",
-        )
-        fields = await self._collect_spoken_fields(
-            websocket, caller_leg, client,
-            "Return JSON with fields recipient_name and phone_number. Extract a person's stated name "
-            "and their complete international phone number. Keep digits only in phone_number, including "
-            "country code. Do not infer missing digits. Use empty strings when unclear.",
-        )
-        recipient_name = _clean_name(fields.get("recipient_name"))
-        raw_number = fields.get("phone_number")
-        destination = _normalize_spoken_number(raw_number)
-        if not recipient_name or not destination:
-            await self._say(caller_leg, client,
-                            "I couldn't confirm the name and full country-code number. I didn't place the call.")
-            return None
+        if not recipient_name:
+            await self._say(
+                caller_leg, client,
+                "What name should I use for them? If you know their language, mention it too; otherwise I will detect it.",
+            )
+            extra = await self._collect_spoken_fields(
+                websocket, caller_leg, client,
+                "Return JSON with recipient_name and optional language. Extract only what the caller says. "
+                "Language may be a language name or BCP-47 code. Use an empty string when not stated.",
+            )
+            recipient_name = _clean_name(extra.get("recipient_name"))
+            recipient_language = recipient_language or _language_tag(extra.get("language"))
+            if not recipient_name:
+                await self._say(caller_leg, client, "I didn't get their name, so I didn't place the call.")
+                return None
         try:
             _require_destination(destination, config)
         except RuntimeError:
@@ -250,8 +282,9 @@ class TranslationCallManager:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
                 caller_language=caller_language,
-                recipient_language=caller_language,
+                recipient_language=recipient_language or caller_language,
                 caller_name=caller_name, recipient_name=recipient_name,
+                recipient_language_override=recipient_language,
                 caller_voice=caller_voice,
                 caller_leg=caller_leg, caller_websocket=websocket,
             )
@@ -263,6 +296,84 @@ class TranslationCallManager:
         await self._say(caller_leg, client,
                         f"Calling {recipient_name} now. Please hold while I connect you.")
         return call_id
+
+    @staticmethod
+    async def _collect_phone_input(websocket, leg, client) -> dict:
+        """Accept keypad digits terminated by #, or one spoken number and language hint."""
+        from motabhai.server import ProtocolError
+
+        resampler = Resampler(leg.sample_rate, 16000)
+        pending = bytearray()
+        captured = bytearray()
+        digits = ""
+        active = False
+        silent_frames = 0
+        frame_bytes = 3200
+        try:
+            async with asyncio.timeout(35):
+                while len(captured) < 12 * 16000 * 2:
+                    event = await websocket.receive_json()
+                    if not isinstance(event, dict):
+                        raise ProtocolError("Invalid Exotel event")
+                    kind = event.get("event")
+                    if kind == "stop":
+                        return {}
+                    if kind == "dtmf":
+                        info = event.get("dtmf")
+                        digit = info.get("digit", info.get("digits")) if isinstance(info, dict) else None
+                        if not isinstance(digit, str):
+                            continue
+                        digit = digit.strip()
+                        if digit == "*":
+                            digits = ""
+                        elif digit == "#":
+                            return {"phone_number": digits} if digits else {}
+                        elif digit.isdigit() and len(digits) < 15:
+                            digits += digit
+                        continue
+                    if kind != "media":
+                        continue
+                    if digits:
+                        leg.media(event)
+                        continue
+                    pending.extend(resampler.convert(leg.media(event)))
+                    while len(pending) >= frame_bytes:
+                        frame = bytes(pending[:frame_bytes])
+                        del pending[:frame_bytes]
+                        samples = array.array("h")
+                        samples.frombytes(frame)
+                        rms = math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples)))
+                        if rms >= 380:
+                            active = True
+                            silent_frames = 0
+                        elif active:
+                            silent_frames += 1
+                        captured.extend(frame)
+                        if active and silent_frames >= 7:
+                            return await TranslationCallManager._extract_spoken_call_details(client, bytes(captured))
+        except TimeoutError:
+            return {}
+        return {}
+
+    @staticmethod
+    async def _extract_spoken_call_details(client, audio: bytes) -> dict:
+        from google.genai import types
+
+        prompt = (
+            "Return JSON with phone_number, recipient_name, and optional language. Extract a complete "
+            "international phone number exactly as spoken, using ASCII digits and including country code. "
+            "Extract a name or language only if stated. Do not invent missing digits; use empty strings when unclear."
+        )
+        response = await client.aio.models.generate_content(
+            model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
+            contents=[types.Part.from_bytes(data=audio, mime_type="audio/pcm;rate=16000"), prompt],
+            config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=140),
+        )
+        try:
+            value = json.loads(response.text or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return value if isinstance(value, dict) else {}
 
     @staticmethod
     async def _capture_spoken_audio(websocket, leg) -> bytes:
@@ -474,6 +585,7 @@ class TranslationCallManager:
         self, *, caller_phone: str | None, destination: str,
         caller_language: str, recipient_language: str,
         caller_name: str = "Caller", recipient_name: str = "recipient",
+        recipient_language_override: str | None = None,
         caller_voice: str | None = None, recipient_voice: str | None = None,
         caller_leg: ExotelLeg, caller_websocket: WebSocket,
     ) -> str:
@@ -496,7 +608,9 @@ class TranslationCallManager:
                 call_id=call_id, call_sid="", recipient_number=target,
                 caller_phone=source, caller_language=caller_language,
                 recipient_language=recipient_language, caller_name=caller_name,
-                recipient_name=recipient_name, caller_voice=caller_voice,
+                recipient_name=recipient_name,
+                recipient_language_override=_language_tag(recipient_language_override),
+                caller_voice=caller_voice,
                 recipient_voice=recipient_voice,
                 caller_leg=caller_leg, caller_websocket=caller_websocket,
             )
@@ -586,7 +700,7 @@ class TranslationCallManager:
                     await self._say(leg, client,
                                     "I couldn't detect your language, so I won't connect the call.")
                     return
-                call.recipient_language = recipient_language
+                call.recipient_language = call.recipient_language_override or recipient_language
                 call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
             if call.closed.is_set():
                 return

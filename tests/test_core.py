@@ -11,9 +11,11 @@ from motabhai.google_voice import (
     _advance_onboarding,
     _parse_model_response,
     _phone_greeting_audio,
+    _post_consent_prompt_audio,
     _receive_live_messages,
     _voice_preference_from_transcript,
 )
+from motabhai.translation import TranslationCallManager, _language_tag, _normalize_spoken_number
 from motabhai.profiles import normalize_e164
 from motabhai.profiles import CallerProfileStore
 from motabhai.server import ExotelLeg, ProtocolError, Settings, create_app
@@ -50,9 +52,31 @@ def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
     assert 5 <= len(pcm) / (rate * 2) <= 20
 
 
+def test_post_consent_prompt_is_packaged_telephone_audio():
+    pcm, rate = _post_consent_prompt_audio()
+    assert rate in {8000, 16000, 22050, 24000, 32000, 44100, 48000}
+    assert len(pcm) > 0 and len(pcm) % 2 == 0
+    assert 2 <= len(pcm) / (rate * 2) <= 12
+
+
 def test_live_voice_prompt_skips_setup_and_question_repetition():
     assert "Do not repeat, quote, summarize, or transcribe" in LIVE_SYSTEM_INSTRUCTION
     assert "Do not ask the caller to choose a male or female voice" in LIVE_SYSTEM_INSTRUCTION
+    assert "Never tell the caller that you cannot place calls" in LIVE_SYSTEM_INSTRUCTION
+
+
+def test_live_call_request_handoff_catches_assistance_and_direct_dial_requests():
+    assert TranslationCallManager.is_call_request("Can you help me dial any number?")
+    assert TranslationCallManager.is_call_request("Help me connect with my wife")
+    assert TranslationCallManager.is_call_request("I want to call someone for translation")
+    assert not TranslationCallManager.is_call_request("Can you search for jobs available today?")
+
+
+def test_translation_phone_and_language_normalization():
+    assert _normalize_spoken_number("919110829693") == "+919110829693"
+    assert _normalize_spoken_number("0014155550123") == "+14155550123"
+    assert _language_tag("Hindi") == "hi-IN"
+    assert _language_tag("fr-FR") == "fr-FR"
 
 
 def test_live_receiver_stays_open_across_multiple_model_turns():
