@@ -2,7 +2,10 @@ import asyncio
 
 import pytest
 
-from motabhai.translation import TranslationCallManager, _LANGUAGES
+from motabhai.translation import (
+    TranslationCallManager, _language_tag, _normalize_spoken_number,
+    _require_destination,
+)
 
 
 def _enable_test_config(monkeypatch):
@@ -15,10 +18,10 @@ def _enable_test_config(monkeypatch):
         "EXOTEL_ACCOUNT_SID": "account-test",
         "EXOTEL_API_KEY": "api-key-test",
         "EXOTEL_API_TOKEN": "api-token-test",
-        "EXOTEL_TRANSLATION_EXOPHONE": "+14155550100",
+        "EXOTEL_TRANSLATION_EXOPHONE": "+919999900000",
         "EXOTEL_API_HOST": "api.in.exotel.com",
         "MOTABHAI_PUBLIC_BASE_URL": "https://ph2ai.example.test",
-        "MOTABHAI_TRANSLATION_ALLOWLIST": "+14155550101,+14155550102",
+        "MOTABHAI_TRANSLATION_CALLER_ALLOWLIST": "+917016899689",
         "MOTABHAI_VOICE_TOKEN": "v" * 40,
     }
     for key, value in values.items():
@@ -30,10 +33,33 @@ def test_translation_is_off_by_default(monkeypatch):
     assert TranslationCallManager().is_ready() is False
 
 
-def test_translation_language_menu_matches_live_translate_choices():
-    assert _LANGUAGES["7"] == "fr-FR"
-    assert _LANGUAGES["8"] == "de-DE"
-    assert _LANGUAGES["9"] == "ur"
+def test_language_detection_normalizes_supported_live_translate_tags():
+    assert _language_tag("gu") == "gu-IN"
+    assert _language_tag("fr-FR") == "fr-FR"
+    assert _language_tag("ur") == "ur"
+    assert _language_tag("unknown") is None
+
+
+def test_call_request_detection_is_explicit_and_multilingual():
+    detect = TranslationCallManager.is_call_request
+    assert detect("Please call my wife and translate for us")
+    assert detect("Can you call my friend?")
+    assert detect("कॉल करो")
+    assert not detect("What jobs are available today?")
+    assert not detect("Tell me about phone AI")
+
+
+def test_spoken_phone_normalization_and_india_destination_guard(monkeypatch):
+    _enable_test_config(monkeypatch)
+    assert _normalize_spoken_number("91 91108 29693") == "+919110829693"
+    config = TranslationCallManager._config()
+    _require_destination("+919110829693", config)
+    with pytest.raises(RuntimeError):
+        _require_destination("+14155550123", config)
+    with pytest.raises(RuntimeError):
+        _require_destination("+91911082969", config)
+    with pytest.raises(RuntimeError):
+        _require_destination("+919999900000", config)
 
 
 def test_translation_requires_global_processing_acknowledgement(monkeypatch):
@@ -58,9 +84,9 @@ def test_call_setup_checks_both_allowlisted_numbers_before_dial(monkeypatch):
     manager = TranslationCallManager()
 
     async def scenario():
-        with pytest.raises(RuntimeError, match="allowlisted"):
+        with pytest.raises(RuntimeError, match="caller allowlist"):
             await manager.start_from_caller(
-                caller_phone="+14155550101", destination="+14155550999",
+                caller_phone="+917016899688", destination="+919110829693",
                 caller_language="en-IN", recipient_language="hi-IN",
                 caller_leg=object(), caller_websocket=object(),
             )
@@ -100,7 +126,7 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
 
     async def scenario():
         call_id = await manager.start_from_caller(
-            caller_phone="+14155550101", destination="+14155550102",
+            caller_phone="+917016899689", destination="+919110829693",
             caller_language="en-IN", recipient_language="hi-IN",
             caller_leg=object(), caller_websocket=object(),
         )
@@ -110,7 +136,7 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
     asyncio.run(scenario())
     assert observed["url"].startswith("https://api.in.exotel.com/")
     assert observed["data"]["Record"] == "false"
-    assert observed["data"]["From"] == "+14155550102"
-    assert observed["data"]["CallerId"] == "+14155550100"
+    assert observed["data"]["From"] == "+919110829693"
+    assert observed["data"]["CallerId"] == "+919999900000"
     assert "/voice/translated/" in observed["data"]["StreamUrl"]
     assert "v" * 40 in observed["data"]["StreamUrl"]

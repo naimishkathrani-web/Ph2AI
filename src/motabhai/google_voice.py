@@ -373,9 +373,15 @@ async def _serve_live_conversation(
                     continue
                 if content.input_transcription and content.input_transcription.text:
                     if content.input_transcription.finished:
+                        transcript = content.input_transcription.text.strip()
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
+                        if translation_manager and translation_manager.is_ready():
+                            call_state["last_caller_transcript"] = transcript[:500]
+                            if translation_manager.is_call_request(transcript):
+                                call_diag["translation_requested"] = True
+                                return
                 if content.interrupted:
                     output_buffer.clear()
                     output_resampler = Resampler(24000, leg.sample_rate)
@@ -755,6 +761,10 @@ async def serve_google_call(
                         call_diag["last_provider_error_type"] = type(exc).__name__[:48]
                         await speak_retry_notice()
                 else:
+                    if translation_manager and translation_manager.is_ready() and translation_manager.is_call_request(transcript):
+                        call_state["last_caller_transcript"] = transcript[:500]
+                        call_diag["translation_requested"] = True
+                        return
                     call_diag["last_model_ms"] = int((loop.time() - model_started) * 1000)
                     call_diag["model_session_started"] = True
                     call_diag["turns_completed"] += 1
@@ -849,7 +859,7 @@ async def serve_google_call(
                     call_state.update({
                         "stage": "ready",
                         "preferred_language": profile.get("preferred_language"),
-                        "caller_name": None,
+                        "caller_name": profile.get("caller_name"),
                         "assistant_name": "Ph2AI",
                         "assistant_voice": None,
                         "onboarding_complete": True,
@@ -884,6 +894,7 @@ async def serve_google_call(
                                 caller_language=call_state.get("preferred_language") or "en-IN",
                                 client=client,
                                 call_diag=call_diag,
+                                call_state=call_state,
                             )
                             if call_id:
                                 await translation_manager.serve_caller(call_id, client)
@@ -909,6 +920,7 @@ async def serve_google_call(
                         caller_language=call_state.get("preferred_language") or "en-IN",
                         client=client,
                         call_diag=call_diag,
+                        call_state=call_state,
                     )
                     if call_id:
                         await translation_manager.serve_caller(call_id, client)
