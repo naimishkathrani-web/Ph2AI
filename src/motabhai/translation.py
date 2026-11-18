@@ -3,7 +3,7 @@
 Each direction uses its own Gemini Live Translate session after both
 participants consent. No recording, transcript, or call content is persisted.
 This path remains disabled until Exotel credentials, ExoPhone, public service
-URL, and an explicit test-number allowlist are configured.
+URL, and caller policy are configured.
 """
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from motabhai.profiles import normalize_e164
 
 _ALLOWED_HOSTS = {"api.in.exotel.com", "api.exotel.com"}
 _MODEL = "gemini-3.5-live-translate-preview"
+_VOICE_NAMES = {"female": "Kore", "male": "Puck"}
 _LANGUAGE_CODES = {
     "en": "en-IN", "hi": "hi-IN", "gu": "gu-IN", "ta": "ta-IN",
     "te": "te-IN", "mr": "mr-IN", "fr": "fr-FR", "de": "de-DE",
@@ -66,8 +67,9 @@ def _normalize_spoken_number(value) -> str | None:
 
 
 def _require_destination(destination: str, config: dict) -> None:
-    if not re.fullmatch(r"\+91\d{10}", destination):
-        raise RuntimeError("Demo outbound calls are restricted to India")
+    if not (re.fullmatch(r"\+91\d{10}", destination)
+            or re.fullmatch(r"\+1[2-9]\d{9}", destination)):
+        raise RuntimeError("Demo outbound calls are restricted to India and the +1 numbering plan")
     if destination == normalize_e164(config["exophone"]):
         raise RuntimeError("The Exotel number cannot be called as a destination")
 
@@ -84,6 +86,10 @@ def _has_speech(pcm16k: bytes, vad=None) -> bool:
     return bool(samples) and math.sqrt(sum(s * s for s in samples) / len(samples)) >= 380
 
 
+def _voice_name(presentation: str | None) -> str | None:
+    return _VOICE_NAMES.get(presentation or "")
+
+
 @dataclass
 class TranslationCall:
     call_id: str
@@ -94,6 +100,8 @@ class TranslationCall:
     recipient_language: str
     caller_name: str
     recipient_name: str
+    caller_voice: str | None
+    recipient_voice: str | None
     caller_leg: ExotelLeg
     caller_websocket: WebSocket
     ready: asyncio.Event = field(default_factory=asyncio.Event)
@@ -131,6 +139,12 @@ class TranslationCallManager:
             r"\b(call|dial|phone|ring)\b.{0,100}\b(wife|husband|mother|mom|father|dad|"
             r"friend|person|number|someone|with|translate|translation)\b",
             r"\b(wife|husband|mother|mom|father|dad|friend)\b.{0,80}\b(call|dial|phone)\b",
+            r"\b(connect|conference|bridge|add)\b.{0,100}\b(me|us|wife|husband|mother|mom|"
+            r"father|dad|friend|someone|them|number)\b",
+            r"\b(connect|conference|bridge|add)\b.{0,60}\b(with|to)\b.{0,60}\b"
+            r"(wife|husband|mother|mom|father|dad|friend|someone|number)\b",
+            r"\b(help|bring)\b.{0,60}\b(connect|conference|call|dial)\b.{0,100}\b"
+            r"(wife|husband|mother|mom|father|dad|friend|someone|number)\b",
             r"\b(appeler|appelle|téléphoner|anrufen|ruf|llamar|कॉल|फोन|मिलाओ|કોલ|ફોન|"
             r"કરો|کال|فون)\b",
         )
@@ -147,7 +161,8 @@ class TranslationCallManager:
         except RuntimeError:
             pass
         source = normalize_e164(caller_phone)
-        if not config or not source or source not in config["caller_allowlist"]:
+        if (not config or not source or
+                (not config["allow_all_callers"] and source not in config["caller_allowlist"])):
             call_diag["translation_ready"] = False
             await self._say(
                 caller_leg, client,
@@ -199,18 +214,20 @@ class TranslationCallManager:
             _require_destination(destination, config)
         except RuntimeError:
             await self._say(caller_leg, client,
-                            "For this demo I can call India numbers only, not the Ph2AI number. I didn't place the call.")
+                            "For this demo I can call India or US numbers, not the Ph2AI number. I didn't place the call.")
             return None
 
-        caller_language = _language_tag(await self._detect_language_from_text(
-            client, call_state.get("last_caller_transcript", "")
-        )) or _language_tag(caller_language)
+        await self._say(caller_leg, client,
+                        "Please say one short sentence in the language you'd like to speak. "
+                        "I will use it to detect the language and choose a matching translated voice.")
+        caller_sample = await self._capture_spoken_audio(websocket, caller_leg)
+        caller_profile = await self._detect_speaker_profile(client, caller_sample)
+        caller_language = _language_tag(caller_profile.get("language"))
+        caller_voice = _voice_name(caller_profile.get("voice_presentation"))
         if not caller_language:
-            await self._say(caller_leg, client,
-                            "Please say one sentence in the language you'd like to use on the call.")
-            sample = await self._capture_spoken_audio(websocket, caller_leg)
-            caller_language = await self._detect_language(client, sample) if sample else None
-        caller_language = _language_tag(caller_language)
+            caller_language = _language_tag(await self._detect_language_from_text(
+                client, call_state.get("last_caller_transcript", "")
+            ))
         if not caller_language:
             await self._say(caller_leg, client, "I couldn't detect your language, so I didn't place the call.")
             return None
@@ -235,6 +252,7 @@ class TranslationCallManager:
                 caller_language=caller_language,
                 recipient_language=caller_language,
                 caller_name=caller_name, recipient_name=recipient_name,
+                caller_voice=caller_voice,
                 caller_leg=caller_leg, caller_websocket=websocket,
             )
         except RuntimeError:
@@ -310,6 +328,35 @@ class TranslationCallManager:
     async def _detect_language(client, audio: bytes) -> str | None:
         if not audio:
             return None
+
+    @staticmethod
+    async def _detect_speaker_profile(client, audio: bytes) -> dict:
+        if not audio:
+            return {}
+        from google.genai import types
+
+        prompt = (
+            f"Analyze this short phone-audio sample. Return JSON with language as one of "
+            f"{_LANGUAGE_DETECTION_CODES}, or empty if uncertain. Return voice_presentation as "
+            "female, male, or unknown based only on how the voice sounds; do not infer the person's "
+            "gender identity. Use unknown if uncertain."
+        )
+        response = await client.aio.models.generate_content(
+            model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
+            contents=[types.Part.from_bytes(data=audio, mime_type="audio/pcm;rate=16000"), prompt],
+            config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=64),
+        )
+        try:
+            value = json.loads(response.text or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        if not isinstance(value, dict):
+            return {}
+        presentation = value.get("voice_presentation")
+        return {
+            "language": _language_tag(value.get("language")),
+            "voice_presentation": presentation if presentation in {"female", "male"} else "unknown",
+        }
         from google.genai import types
 
         response = await client.aio.models.generate_content(
@@ -407,23 +454,27 @@ class TranslationCallManager:
             raise RuntimeError("Exotel host or public HTTPS URL is invalid")
         if not normalize_e164(exophone):
             raise RuntimeError("A valid Exotel caller ID is required")
+        caller_setting = os.getenv("MOTABHAI_TRANSLATION_CALLER_ALLOWLIST", "").strip()
+        allow_all_callers = caller_setting == "*"
         caller_allowlist = {
-            normalized for value in os.getenv("MOTABHAI_TRANSLATION_CALLER_ALLOWLIST", "").split(",")
+            normalized for value in caller_setting.split(",")
             if (normalized := normalize_e164(value.strip()))
         }
-        if not caller_allowlist:
+        if not caller_allowlist and not allow_all_callers:
             raise RuntimeError("Translated-call caller allowlist is empty")
         return {
             "project": project, "location": "global", "model": _MODEL,
             "account": account, "api_key": api_key, "api_token": api_token,
             "exophone": exophone, "base": base, "host": host,
             "caller_allowlist": caller_allowlist,
+            "allow_all_callers": allow_all_callers,
         }
 
     async def start_from_caller(
         self, *, caller_phone: str | None, destination: str,
         caller_language: str, recipient_language: str,
         caller_name: str = "Caller", recipient_name: str = "recipient",
+        caller_voice: str | None = None, recipient_voice: str | None = None,
         caller_leg: ExotelLeg, caller_websocket: WebSocket,
     ) -> str:
         config = self._config()
@@ -431,7 +482,7 @@ class TranslationCallManager:
         target = normalize_e164(destination)
         if not source or not target or source == target:
             raise RuntimeError("A valid, different caller and recipient number are required")
-        if source not in config["caller_allowlist"]:
+        if not config["allow_all_callers"] and source not in config["caller_allowlist"]:
             raise RuntimeError("Caller phone is not in the caller allowlist")
         _require_destination(target, config)
         if not _language_tag(caller_language) or not _language_tag(recipient_language):
@@ -445,7 +496,8 @@ class TranslationCallManager:
                 call_id=call_id, call_sid="", recipient_number=target,
                 caller_phone=source, caller_language=caller_language,
                 recipient_language=recipient_language, caller_name=caller_name,
-                recipient_name=recipient_name,
+                recipient_name=recipient_name, caller_voice=caller_voice,
+                recipient_voice=recipient_voice,
                 caller_leg=caller_leg, caller_websocket=caller_websocket,
             )
             self._calls[call_id] = call
@@ -512,6 +564,7 @@ class TranslationCallManager:
                     f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
                     "I can help translate your conversation. Your speech will be processed by Google's "
                     "global Gemini service and this call will not be recorded by Ph2AI. "
+                    "I will use a brief sample to detect your language and choose a matching translated voice. "
                     "If you agree, please say yes. After you tell me your language, I will connect you with "
                     f"{call.caller_name}. Otherwise, you can hang up."
                 )
@@ -527,12 +580,14 @@ class TranslationCallManager:
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
                 language_sample = await self._capture_spoken_audio(websocket, leg)
-                recipient_language = await self._detect_language(client, language_sample)
+                recipient_profile = await self._detect_speaker_profile(client, language_sample)
+                recipient_language = recipient_profile.get("language")
                 if not recipient_language:
                     await self._say(leg, client,
                                     "I couldn't detect your language, so I won't connect the call.")
                     return
                 call.recipient_language = recipient_language
+                call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
             if call.closed.is_set():
                 return
             call.recipient_leg = leg
@@ -614,13 +669,21 @@ class TranslationCallManager:
         language_code = target_language.split("-", 1)[0].lower()
         if language_code == "zh":
             language_code = "zh-Hans"
-        live_config = types.LiveConnectConfig(
-            response_modalities=["AUDIO"],
-            translation_config=types.TranslationConfig(
+        speaker_voice = call.caller_voice if side == "caller" else call.recipient_voice
+        config_args = {
+            "response_modalities": ["AUDIO"],
+            "translation_config": types.TranslationConfig(
                 target_language_code=language_code,
                 echo_target_language=False,
             ),
-        )
+        }
+        if speaker_voice:
+            config_args["speech_config"] = types.SpeechConfig(
+                voice_config=types.VoiceConfig(
+                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=speaker_voice)
+                )
+            )
+        live_config = types.LiveConnectConfig(**config_args)
         input_resampler = Resampler(source_leg.sample_rate, 16000)
         partial = bytearray()
         output_resampler = Resampler(24000, target_leg.sample_rate)

@@ -4,7 +4,7 @@ import pytest
 
 from motabhai.translation import (
     TranslationCallManager, _language_tag, _normalize_spoken_number,
-    _require_destination,
+    _require_destination, _voice_name,
 )
 
 
@@ -43,21 +43,29 @@ def test_language_detection_normalizes_supported_live_translate_tags():
 def test_call_request_detection_is_explicit_and_multilingual():
     detect = TranslationCallManager.is_call_request
     assert detect("Please call my wife and translate for us")
+    assert detect("help me connect with my wife")
     assert detect("Can you call my friend?")
     assert detect("कॉल करो")
     assert not detect("What jobs are available today?")
     assert not detect("Tell me about phone AI")
 
 
-def test_spoken_phone_normalization_and_india_destination_guard(monkeypatch):
+def test_translation_uses_voice_presentation_without_changing_fallback():
+    assert _voice_name("female") == "Kore"
+    assert _voice_name("male") == "Puck"
+    assert _voice_name("unknown") is None
+
+
+def test_spoken_phone_normalization_and_allowed_destination_countries(monkeypatch):
     _enable_test_config(monkeypatch)
     assert _normalize_spoken_number("91 91108 29693") == "+919110829693"
     config = TranslationCallManager._config()
     _require_destination("+919110829693", config)
-    with pytest.raises(RuntimeError):
-        _require_destination("+14155550123", config)
+    _require_destination("+14155550123", config)
     with pytest.raises(RuntimeError):
         _require_destination("+91911082969", config)
+    with pytest.raises(RuntimeError):
+        _require_destination("+442071234567", config)
     with pytest.raises(RuntimeError):
         _require_destination("+919999900000", config)
 
@@ -79,20 +87,15 @@ def test_cloud_run_translation_requires_explicit_single_instance_mode(monkeypatc
     assert manager.is_ready() is True
 
 
-def test_call_setup_checks_both_allowlisted_numbers_before_dial(monkeypatch):
+def test_open_test_mode_accepts_any_e164_caller_but_keeps_destination_limits(monkeypatch):
     _enable_test_config(monkeypatch)
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_CALLER_ALLOWLIST", "*")
     manager = TranslationCallManager()
-
-    async def scenario():
-        with pytest.raises(RuntimeError, match="caller allowlist"):
-            await manager.start_from_caller(
-                caller_phone="+917016899688", destination="+919110829693",
-                caller_language="en-IN", recipient_language="hi-IN",
-                caller_leg=object(), caller_websocket=object(),
-            )
-        assert manager._calls == {}
-
-    asyncio.run(scenario())
+    config = manager._config()
+    assert config["allow_all_callers"] is True
+    assert "+14155550123" not in config["caller_allowlist"]
+    with pytest.raises(RuntimeError, match="numbering plan"):
+        _require_destination("+442071234567", config)
 
 
 def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monkeypatch):
