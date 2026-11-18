@@ -1,0 +1,38 @@
+# Local configuration and runtime files
+.env
+.env.*
+!.env.example
+.env.lab
+.venv/
+__pycache__/
+.pytest_cache/
+*.egg-info/
+*.log
+
+# Local credentials, generated data, and development environments
+practice/exotel-lab/.lab-private/
+practice/exotel-lab/.venv/
+practice/exotel-lab/.cache/
+practice/exotel-lab/runtime/
+practice/exotel-lab/logs/
+practice/exotel-lab/certs/
+practice/exotel-lab/*.wav
+!practice/exotel-lab/assets/wait-tone.wav
+practice/exotel-lab/.pytest_cache/
+practice/exotel-lab/**/__pycache__/
+practice/exotel-lab/*.log
+practice/exotel-lab/server-*.log
+practice/exotel-lab/server-error-*.log
+practice/exotel-lab/exotel-url.txt
+practice/exotel-lab/tools/
+practice/exotel-lab/BadaBhai/
+practice/exotel-lab/*.exe
+practice/exotel-lab/.pg-bootstrap.tmp
+
+# Local exports and generated test/deck artifacts
+/output/
+/tmp/
+/How to contact jio for my ai for dubba phone idea - Google Search.pdf
+/docs/*.pdf
+/docs/*.pptx
+/docs/_template_extract.txt

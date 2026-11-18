@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Motabhai Pitch Deck</title>
+  <style>
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: Georgia, "Times New Roman", serif; color: #1e1e1e; background: #cfd6e0; }
+    .slide {
+      width: 297mm; min-height: 210mm; padding: 14mm 16mm 18mm;
+      background: linear-gradient(155deg, #f8fafc 0%, #eef3fa 60%, #e7eef8 100%);
+      page-break-after: always; position: relative;
+    }
+    h1 { font-size: 40px; color: #142850; margin: 0 0 8px; }
+    h2 { font-size: 26px; color: #142850; margin: 0 0 10px; border-bottom: 3px solid #4285f4; padding-bottom: 6px; }
+    h3 { font-size: 15px; color: #2a4a7a; margin: 10px 0 4px; }
+    .tag { color: #4285f4; font-size: 18px; margin-bottom: 12px; }
+    ul { font-size: 15px; line-height: 1.4; margin: 6px 0; padding-left: 18px; }
+    li { margin-bottom: 6px; }
+    pre {
+      background: #f3f6fb; border: 1px solid #b8c7de; padding: 10px 12px;
+      font-size: 12px; line-height: 1.35; overflow: hidden; color: #17345c;
+    }
+    .foot { position: absolute; bottom: 8mm; left: 16mm; right: 16mm; font-size: 11px; color: #777; display: flex; justify-content: space-between; }
+    .hero { margin-top: 18mm; }
+    @media print { body { background: #fff; } }
+  </style>
+</head>
+<body>
+  <section class="slide">
+    <div class="hero">
+      <h1>Motabhai</h1>
+      <div class="tag">Google AI on every ordinary phone call and SMS</div>
+      <ul>
+        <li>Early MVP · Assist in the caller’s language · Live person-to-person translation · No app</li>
+        <li>Not a telecom: callers keep their SIM; they dial Motabhai and pay for AI minutes (UPI / prepaid packs)</li>
+        <li>Gemini API · Gemini Live Translate · Google Cloud · Startup Buildathon India 2026</li>
+      </ul>
+    </div>
+    <div class="foot"><span>Motabhai</span><span>1</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Problem</h2>
+    <ul>
+      <li>&gt;90% of Indians are non-English speakers; many government sites and helplines stay English-first.</li>
+      <li>Schemes miss Tamil, Telugu, Bengali, Gujarati, Marathi, Kannada, Malayalam, Punjabi, Odia speakers.</li>
+      <li>Feature-phone and low-literacy users cannot rely on apps or typing.</li>
+      <li>MSME calls across states/countries still force English in the middle.</li>
+      <li>Device OS call-translate is premium-phone; feature phones are left out.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>2</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Solution + how we sell</h2>
+    <h3>Product</h3>
+    <ul>
+      <li><strong>Assist:</strong> dial/SMS → Gemini in the user’s language. No Aadhaar/OTP. No eligibility decisions.</li>
+      <li><strong>Translate:</strong> dial Motabhai → enter other number → Gemini Live Translate both ways.</li>
+    </ul>
+    <h3>Sales without being a telco</h3>
+    <ul>
+      <li>Direct prepaid / UPI for Assist &amp; Translate minutes on Motabhai’s number.</li>
+      <li>MSME packs · NGO/civic sponsored lines · later VoIP app · later telco/OEM wholesale.</li>
+      <li>Telco mid-call intercept is optional scale—not required to launch.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>3</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Architecture</h2>
+    <pre>Caller (feature phone / smartphone)
+        |  normal call or SMS
+        v
+Motabhai gateway  (Google Cloud Run / GKE)
+   |-- Assist: Speech (language ID) → Gemini API → TTS / SMS
+   |-- Translate: 2nd outbound leg ↔ Gemini Live Translate
+   +-- Cloud SQL: caller_e164 + preferred_language only</pre>
+    <ul>
+      <li>Phone bridge for inbound + outbound Translate legs (vendor-agnostic here).</li>
+      <li>Secret Manager · Logging · asia-south1 then multi-region.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>4</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Locked call flow</h2>
+    <pre>1) "Motabhai." Listen (do not ask language first).
+2) Detect from first sentence → confirm in THAT language.
+3) Silence: Hindi if +91, else English.
+4) Later: "Assistance, or a call?"
+5) Assist: answer; if other language → Switch?
+6) Call: number then # → their language → Live Translate.</pre>
+    <ul>
+      <li>First sentence kept—no repeat. Preference in Postgres only.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>5</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Scenario 1 — Scheme help (feature phone)</h2>
+    <ul>
+      <li>Rajkot worker dials; speaks Gujarati about Ayushman.</li>
+      <li>Detect Gujarati → confirm → short Gemini answer in Gujarati.</li>
+      <li>Optional SMS of official helpline after clear yes.</li>
+      <li>Impact: scheme info without English web or an app.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>6</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Scenario 2 — Language switch</h2>
+    <ul>
+      <li>Saved Hindi caller asks today in Tamil.</li>
+      <li>“Switch language to this?” No → answer in Hindi. Yes → save Tamil, answer in Tamil.</li>
+      <li>Question is not repeated.</li>
+      <li>Impact: migrant / mixed-language households.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>7</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Scenario 3 — Gujarati ↔ Tamil trade call</h2>
+    <ul>
+      <li>Ahmedabad shop → Motabhai → Call → Chennai supplier number + # → Tamil.</li>
+      <li>Live Translate both ways. Both can be feature phones.</li>
+      <li>Shop pays Translate minutes from Motabhai prepaid / MSME pack.</li>
+      <li>Impact: cross-state trade without forced English.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>8</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Scenario 4 — India ↔ France / Germany</h2>
+    <ul>
+      <li>Surat exporter dials Motabhai → overseas number → French/German.</li>
+      <li>Speaks Gujarati/Hindi; buyer hears French/German (and reverse).</li>
+      <li>Billed as Translate minutes on Motabhai, not as a new SIM product.</li>
+      <li>Impact: export talk without bilingual staff or premium-phone-only OS features.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>9</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Scenario 5 — SMS in native script</h2>
+    <ul>
+      <li>User texts Motabhai in Hindi/Tamil/Bengali script.</li>
+      <li>Gemini replies in the same language by SMS.</li>
+      <li>Same safety rules as voice Assist.</li>
+      <li>Impact: noisy places, shared phones, users who prefer text.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>10</span></div>
+  </section>
+
+  <section class="slide">
+    <h2>Competition, status, ask</h2>
+    <ul>
+      <li>Competitors: Pixel/Apple/Samsung translate; JioTranslate apps; overseas network translate; English IVRs.</li>
+      <li>Motabhai: dial-in Assist + Translate, feature-phone ready, Google Gemini stack.</li>
+      <li>Status: early MVP Assist live path; Translate + Gemini cutover next.</li>
+      <li>Ask: Ahmedabad shortlist; Google AI/Cloud credits; MSME &amp; civic pilot intros.</li>
+    </ul>
+    <div class="foot"><span>Motabhai</span><span>11</span></div>
+  </section>
+</body>
+</html>

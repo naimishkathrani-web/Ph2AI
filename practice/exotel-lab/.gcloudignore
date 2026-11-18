@@ -1,0 +1,10 @@
+.git
+.venv
+.env*
+.lab-private
+**/__pycache__
+.pytest_cache
+*.log
+logs
+runtime
+!lab/.env.lab.example

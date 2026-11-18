@@ -1,0 +1,29 @@
+# Ph2AI MVP implementation status
+
+Updated 18 November 2026. The inbound voice path now uses Gemini 3.8 Live with Google Search grounding, deployed to Cloud Run revision `ph2ai-mvp-00006-jc9` in `us-central1`, with 100% of service traffic. Health and readiness pass. Authenticated model checks connected, returned streamed audio, and received Google Search grounding for a current-jobs query; no real Exotel acceptance call has passed. SMS and translated calls remain outside this update.
+
+| Path | Current implementation | Passing evidence | Remaining gate |
+|---|---|---|---|
+| Inbound voice assistant | Exotel WebSocket audio adapter, US-region Gemini Live bidirectional audio, Google Search grounding for current questions, press-1 audio-processing consent, one-turn voice preference, and consent-gated Firestore profile writes. First calls no longer collect caller or assistant names. Gemini handles speech activity and interruptions in the live session; replies no longer require a separate TTS request. | Focused local checks pass for voice setup, preference persistence, and transcript preference parsing. Authenticated Gemini Live checks returned streamed audio and Google Search grounding for a current-jobs query. Revision `ph2ai-mvp-00006-jc9` is ready and receives 100% of traffic; health and readiness pass. No Exotel telephone audio has been tested. | Check Exotel flow/account readiness, then place a real test call. Measure perceived response time and verify interruption, phone audio quality, spoken sources, and voice persistence. |
+| Independent SMS assistance | Inbound webhook, US Gemini reply adapter, Exotel sender, opt-in/STOP state, and Firestore-backed duplicate-event suppression are implemented locally. A first message is not sent to AI until the sender replies YES. Disabled by default. | Local tests cover opt-in, STOP, webhook authentication, and duplicate suppression. No account SMS route, message delivery, reply, or follow-up has passed. | Verify actual inbound webhook shape/authentication, DLT sender/template and generated-reply permission; configure Exotel and test delivery plus follow-ups. |
+| Translated outbound call | A local, disabled implementation now provides the DTMF 9 entry, number/language collection, caller confirmation, Exotel outbound recipient leg, recipient press-1 disclosure, turn-based US-region Gemini translation, synthesized playback in each isolated direction, test-number allowlist, and call cleanup. | Local unit tests only. No real translated call has been placed. | Configure Exotel API key/token and ExoPhone in Secret Manager, public Cloud Run WSS URL, and a test-number allowlist; verify outbound permission and both-party consent on a controlled call. Measure translation delay and language quality before enabling. |
+
+## Google account check
+
+On 12 November, the active account could access the configured Google Cloud project. Vertex AI is enabled and billing is linked. A low-token Gemini 3.5 Flash request and a short Gemini 3.8 Flash TTS request succeeded in the US multi-region. This verifies basic model access at that point in time, not production quota, concurrency, call latency, or audio quality. See [Google model verification](GOOGLE_MODEL_VERIFICATION.md).
+
+## Remaining deployment work
+
+- Firestore is enabled with a `us-central1` database. The dedicated Ph2AI runtime identity has Vertex AI User and Datastore User roles.
+- Ph2AI is deployed at `https://ph2ai-mvp-jqrcwks25q-uc.a.run.app` in `us-central1`; revision `ph2ai-mvp-00006-jc9` receives 100% of traffic. The existing Mumbai Exotel practice service remains separate.
+- The Exotel voice URL was saved in `badabhai1 Landing Flow` on 12 November. The update showed a saved confirmation; the flow still needs an end-to-end test call.
+- The Exotel account remains a trial account. It blocks new SMS templates and its requested SMS sender ID is not yet approved. No payment or account upgrade was made.
+- Recheck Exotel account balance, flow status, outbound destination permissions, and SMS/DLT setup before any real call or message.
+
+## Product boundaries
+
+- Ph2AI owns the session orchestration, onboarding, profile consent, AI experience and translation control.
+- Exotel or another authorized carrier must provide PSTN connectivity for ordinary phone numbers.
+- Translation uses turn-based audio understanding and TTS in the US multi-region. The separate Gemini Live Translate preview remains unused because it is global-only.
+- Firestore stores only caller preferences after explicit consent; call audio and transcripts are not persisted.
+- Buildathon forms and submission deck/documents remain pending the user's slide review.
