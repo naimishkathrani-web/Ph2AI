@@ -21,7 +21,6 @@ from fastapi import WebSocket, WebSocketDisconnect
 
 from motabhai.audio import Resampler
 from motabhai.profiles import normalize_e164
-from motabhai.server import ExotelLeg, ProtocolError
 
 
 _LANGUAGE = re.compile(r"[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})?\Z")
@@ -153,6 +152,11 @@ class TranslationCallManager:
 
     @staticmethod
     async def _collect_digits(websocket, leg, *, max_digits):
+        # Import lazily: server.create_app() constructs this manager while the
+        # server module is initializing, so a top-level server import here
+        # creates a circular import when this module is loaded directly.
+        from motabhai.server import ProtocolError
+
         digits = ""
         async with asyncio.timeout(90):
             while True:
@@ -187,6 +191,15 @@ class TranslationCallManager:
     def _config():
         if os.getenv("MOTABHAI_TRANSLATION_ENABLED", "0").strip() != "1":
             raise RuntimeError("Translated calling is disabled")
+        if (
+            os.getenv("K_SERVICE")
+            and os.getenv("MOTABHAI_TRANSLATION_SESSION_MODE", "").strip()
+            != "single_instance"
+        ):
+            raise RuntimeError(
+                "Cloud Run translated calling requires "
+                "MOTABHAI_TRANSLATION_SESSION_MODE=single_instance"
+            )
         project = os.getenv("GOOGLE_CLOUD_PROJECT", "").strip()
         location = os.getenv("GOOGLE_CLOUD_LOCATION", "us").strip() or "us"
         model = os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip()
@@ -283,6 +296,8 @@ class TranslationCallManager:
         if call is None or call.closed.is_set():
             await websocket.close(code=1008)
             return
+        from motabhai.server import ExotelLeg, ProtocolError
+
         from google import genai
         from motabhai.google_voice import _google_speech, _pcm_from_wav
 
@@ -370,6 +385,8 @@ class TranslationCallManager:
             await self._finish(call, reason="caller_end")
 
     async def _serve_audio(self, call, side, websocket, source_leg, client, config):
+        from motabhai.server import ProtocolError
+
         import webrtcvad
 
         vad = webrtcvad.Vad(2)

@@ -29,6 +29,17 @@ def test_translation_is_off_by_default(monkeypatch):
     assert TranslationCallManager().is_ready() is False
 
 
+def test_cloud_run_translation_requires_explicit_single_instance_mode(monkeypatch):
+    _enable_test_config(monkeypatch)
+    monkeypatch.setenv("K_SERVICE", "ph2ai-mvp")
+    monkeypatch.delenv("MOTABHAI_TRANSLATION_SESSION_MODE", raising=False)
+    manager = TranslationCallManager()
+    assert manager.is_ready() is False
+
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_SESSION_MODE", "single_instance")
+    assert manager.is_ready() is True
+
+
 def test_call_setup_checks_both_allowlisted_numbers_before_dial(monkeypatch):
     _enable_test_config(monkeypatch)
     manager = TranslationCallManager()

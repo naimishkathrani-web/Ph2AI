@@ -36,4 +36,4 @@ Do not claim the MVP is end-to-end complete until each path passes the real-prov
 
 ## Practice code
 
-`practice/exotel-lab` keeps the separate Exotel voice prototype and its experiments in this repository. It is isolated from the production package under `src/motabhai`; it has its own requirements and tests. Run its offline suite from that directory with `python -m pytest -q`. Local credentials, virtual environments, caches, and generated exports are excluded from Git.
+`practice/exotel-lab` retains only the source and tests for a separate Exotel transport test service. It is isolated from the Ph2AI product code under `src/motabhai`. The unrelated legacy website and bot files have been removed. See [the lab overview](practice/README.md). Local credentials, virtual environments, caches, and generated exports are excluded from Git.
