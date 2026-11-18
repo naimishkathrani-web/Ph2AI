@@ -1,12 +1,12 @@
 # Ph2AI
 
-Phone-first language assistance for people using ordinary phones in India. The MVP targets inbound voice assistance with multilingual first-call onboarding, independent SMS assistance, and translated outbound calls to ordinary phone numbers.
+Phone-first Gemini voice assistance for people using ordinary phones in India. The inbound call plays a fixed Ph2AI welcome and processing-consent recording, then opens a direct, interruptible Gemini conversation. It does not ask callers to choose a voice or provide setup details. Independent SMS assistance and translated outbound calls remain separate features.
 
 ## Current state
 
-The local product service includes a US-region Gemini voice path, multilingual speech synthesis, a DTMF processing-consent gate, onboarding, consent-only Firestore profile writes, and an independent SMS opt-in path. Translated outbound calling is implemented as a disabled-by-default, consent-gated turn-based flow using the US-region audio and speech paths; it does not use the global-only Live Translate preview. Google text inference and TTS were verified with short requests, and a temporary consented Firestore write/read/delete was verified. No Ph2AI phone call, SMS exchange, or translated call has passed end-to-end acceptance. Exotel trial-account and DLT restrictions still block SMS activation. See [MVP implementation status](docs/MVP_IMPLEMENTATION_STATUS.md) for evidence and blockers.
+The local product service includes a prerecorded US-processing disclosure and a US-region Gemini Live voice path with Google Search for current questions. Caller audio starts only after DTMF consent; Gemini replies in the caller's language and supports interruptions. SMS and translated outbound calling remain separate, disabled-by-default features. No Ph2AI phone call, SMS exchange, or translated call has passed end-to-end acceptance. Exotel trial-account and DLT restrictions still block SMS activation. See [MVP implementation status](docs/MVP_IMPLEMENTATION_STATUS.md) for evidence and blockers.
 
-The authenticated voice transport, onboarding, SMS consent/idempotency and bridge logic have a local automated test suite. Run it and follow the staged provider acceptance steps in the [MVP test runbook](docs/MVP_TEST_RUNBOOK.md):
+The authenticated voice transport, prerecorded greeting, SMS consent/idempotency and bridge logic have a local automated test suite. Run it and follow the staged provider acceptance steps in the [MVP test runbook](docs/MVP_TEST_RUNBOOK.md):
 
 ```powershell
 python -m pytest -q

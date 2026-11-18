@@ -10,23 +10,14 @@ import re
 import time
 import wave
 from collections import deque
+from functools import lru_cache
+from pathlib import Path
 
 from motabhai.audio import Resampler, chunks
 from motabhai.profiles import CallerProfileStore, normalize_e164, profile_store_from_env
 from fastapi import WebSocket, WebSocketDisconnect
 
 
-DISCLOSURE = (
-    "Hello. I am your Phone AI Assistant. To continue, your call audio will be "
-    "processed by Google in the United States. Press 1 to agree and continue; "
-    "otherwise, please hang up."
-)
-WELCOME_EN = "I am your Phone AI Assistant. Which language would you like to use? You can answer in any language."
-FIRST_CALL_WELCOME = (
-    "Hi, I am your Phone AI Assistant. Would you prefer a male or female voice? "
-    "You can say one, or just start talking. If you want me to remember your choice "
-    "for next time, say so."
-)
 RATE_LIMIT_HI = "माफ़ कीजिए, अभी जवाब नहीं मिल पा रहा। कृपया थोड़ी देर बाद फिर पूछें।"
 RATE_LIMIT_EN = "Sorry, I can't get an answer right now. Please ask again shortly."
 RETRY_HI = "माफ़ कीजिए, मैं समझ नहीं पाया। कृपया फिर पूछें।"
@@ -54,7 +45,9 @@ LIVE_SYSTEM_INSTRUCTION = (
     "naturally when they do. For current or time-sensitive information, including jobs available "
     "today, use Google Search. Give a few useful results, mention the company, role, location, "
     "and source when available, and be clear that listings can change. Never invent current facts. "
-    "Do not read URLs aloud. Never ask for Aadhaar, OTPs, bank details, or PINs. Do not claim "
+    "Do not ask the caller to choose a male or female voice, provide a name, or confirm a language. "
+    "Use the default Ph2AI voice and answer directly in the caller's language. Do not read URLs aloud. "
+    "Never ask for Aadhaar, OTPs, bank details, or PINs. Do not claim "
     "to remember a voice preference unless the caller explicitly asks you to remember it."
 )
 
@@ -64,9 +57,16 @@ def _pcm_from_wav(data: bytes) -> tuple[bytes, int]:
         if source.getnchannels() != 1 or source.getsampwidth() != 2:
             raise ValueError("Speech model returned unsupported WAV audio")
         rate = source.getframerate()
-        if rate not in (16000, 22050, 24000, 32000, 44100, 48000):
+        if rate not in (8000, 16000, 22050, 24000, 32000, 44100, 48000):
             raise ValueError("Speech model returned an unsupported sample rate")
         return source.readframes(source.getnframes()), rate
+
+
+@lru_cache(maxsize=1)
+def _phone_greeting_audio() -> tuple[bytes, int]:
+    """Load the prerecorded Ph2AI welcome and processing-consent message."""
+    path = Path(__file__).with_name("phone_greeting.wav")
+    return _pcm_from_wav(path.read_bytes())
 
 
 async def _google_speech(client, text: str, voice: str | None = None) -> tuple[bytes, int]:
@@ -286,18 +286,12 @@ async def _serve_live_conversation(
     from google.genai import types
 
     model = os.getenv("GOOGLE_LIVE_MODEL", "gemini-3.8-live").strip()
-    voice = {
-        "female": os.getenv("GOOGLE_TTS_FEMALE_VOICE", "Kore"),
-        "male": os.getenv("GOOGLE_TTS_MALE_VOICE", "Fenrir"),
-    }.get(call_state.get("assistant_voice"), os.getenv("GOOGLE_TTS_VOICE", "Kore"))
+    voice = os.getenv("GOOGLE_TTS_VOICE", "Kore")
 
     def instruction():
-        voice_line = ""
-        if call_state.get("assistant_voice"):
-            voice_line = f" Speak with a {call_state['assistant_voice']}-sounding voice, consistently."
         name = call_state.get("assistant_name")
         name_line = f" Your name is {name}." if name and name != "Phone AI Assistant" else ""
-        return LIVE_SYSTEM_INSTRUCTION + voice_line + name_line
+        return LIVE_SYSTEM_INSTRUCTION + name_line
 
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
@@ -315,7 +309,6 @@ async def _serve_live_conversation(
     output_resampler = Resampler(24000, leg.sample_rate)
     output_buffer = bytearray()
     packet_size = leg.sample_rate * 2 // 5  # Exotel accepts 200 ms PCM packets.
-    pending_transcript = ""
     input_final_at = None
     first_reply_audio_seen = False
     reply_started_at = None
@@ -324,18 +317,8 @@ async def _serve_live_conversation(
 
     async with client.aio.live.connect(model=model, config=config) as session:
         call_diag["live_session_opened"] = True
-        # The live session speaks the greeting itself; no separate TTS request
-        # sits in front of the first natural conversation turn.
-        if call_state.get("stage") == "ready":
-            greeting = "Greet the caller briefly by name if a name is known, then invite their question."
-        else:
-            greeting = (
-                "Greet the caller briefly. Offer a male or female assistant voice as an optional choice, "
-                "but say they can start asking anything immediately. Do not ask for names or a language confirmation."
-            )
-        if translation_manager and translation_manager.is_ready():
-            greeting += " Briefly mention that a translated call can be started by pressing 9."
-        await session.send_realtime_input(text="Begin the call now. " + greeting)
+        # The static recording has already greeted the caller and disclosed
+        # processing. Wait for their first words so Gemini does not greet twice.
 
         async def send_caller_audio():
             nonlocal input_resampler
@@ -380,7 +363,7 @@ async def _serve_live_conversation(
                     await session.send_realtime_input(audio_stream_end=True)
 
         async def receive_gemini():
-            nonlocal output_resampler, pending_transcript
+            nonlocal output_resampler
             nonlocal input_final_at, first_reply_audio_seen, reply_started_at
             async for message in session.receive():
                 content = message.server_content
@@ -389,39 +372,10 @@ async def _serve_live_conversation(
                         call_diag["live_go_away"] = True
                     continue
                 if content.input_transcription and content.input_transcription.text:
-                    pending_transcript += content.input_transcription.text
                     if content.input_transcription.finished:
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
-                        selected_voice, remember = _voice_preference_from_transcript(pending_transcript)
-                        pending_transcript = ""
-                        profile_saved = False
-                        if selected_voice:
-                            call_state["assistant_voice"] = selected_voice
-                            call_diag["assistant_voice_selected"] = selected_voice
-                        if remember and call_state.get("assistant_voice") and profile_store and caller_phone:
-                            try:
-                                saved = await profile_store.save(
-                                    caller_phone,
-                                    caller_name=call_state.get("caller_name"),
-                                    preferred_language=call_state.get("preferred_language") or "en-IN",
-                                    assistant_name=call_state.get("assistant_name") or "Phone AI Assistant",
-                                    assistant_voice=call_state["assistant_voice"],
-                                    consent_version="ph2ai-profile-v1",
-                                )
-                                call_diag["profile_saved"] = saved
-                                profile_saved = saved
-                            except Exception:
-                                call_diag["profile_store_errors"] = 1
-                        if selected_voice:
-                            update = instruction()
-                            if remember:
-                                update += (
-                                    " The caller asked you to remember this voice. Their preference was "
-                                    + ("saved successfully." if profile_saved else "not saved; say so plainly if asked.")
-                                )
-                            await session.send_context_update(system_instruction=update)
                 if content.interrupted:
                     output_buffer.clear()
                     output_resampler = Resampler(24000, leg.sample_rate)
@@ -474,7 +428,7 @@ async def _serve_live_conversation(
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
-async def _wait_for_audio_consent(websocket: WebSocket, leg, play_text) -> bool:
+async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> bool:
     """Consume and discard audio until the caller accepts by pressing 1."""
     while True:
         event = await websocket.receive_json()
@@ -492,7 +446,7 @@ async def _wait_for_audio_consent(websocket: WebSocket, leg, play_text) -> bool:
             digit = payload.get("digit", payload.get("digits")) if isinstance(payload, dict) else None
             if digit == "1":
                 return True
-            await play_text(DISCLOSURE, "en", 0, allow_barge_in=False)
+            await play_greeting()
         elif kind not in ("connected", "mark"):
             raise ValueError("Unknown Exotel event before consent")
 
@@ -536,9 +490,9 @@ async def serve_google_call(
     input_guard_until = 0.0
     call_language = "en"
     call_state = {
-        "stage": "voice_choice", "pending_language": None,
+        "stage": "ready", "pending_language": None,
         "preferred_language": "en-IN", "caller_name": None,
-        "assistant_name": "Phone AI Assistant", "onboarding_complete": False,
+        "assistant_name": "Ph2AI", "onboarding_complete": True,
         "assistant_voice": None, "save_consent": False,
     }
     caller_phone = None
@@ -554,10 +508,7 @@ async def serve_google_call(
         nonlocal input_guard_until
         nonlocal playback_task
         synthesis_started = loop.time()
-        selected_voice = {
-            "female": os.getenv("GOOGLE_TTS_FEMALE_VOICE", "Kore"),
-            "male": os.getenv("GOOGLE_TTS_MALE_VOICE", "Fenrir"),
-        }.get(call_state.get("assistant_voice"))
+        selected_voice = os.getenv("GOOGLE_TTS_VOICE", "Kore")
         audio24, audio_rate = await _google_speech(client, text, selected_voice)
         call_diag["last_synthesis_ms"] = int((loop.time() - synthesis_started) * 1000)
         if allow_barge_in and (epoch != turn_epoch or user_speaking.is_set()):
@@ -580,6 +531,17 @@ async def serve_google_call(
             task = asyncio.current_task()
             if task is None or not task.cancelling():
                 input_guard_until = loop.time() + 0.45
+
+    async def play_phone_greeting():
+        audio_started = loop.time()
+        pcm, source_rate = _phone_greeting_audio()
+        phone_pcm = Resampler(source_rate, leg.sample_rate).convert(pcm)
+        for piece in chunks(phone_pcm, leg.sample_rate):
+            await leg.send_audio(piece)
+            call_diag["audio_chunks_sent"] += 1
+            call_diag["audio_bytes_sent"] = leg.sent_bytes
+        call_diag["greeting_audio_ms"] = int((loop.time() - audio_started) * 1000)
+        call_diag["greeting_source"] = "recording"
 
     async def interrupt_playback():
         nonlocal playback_task
@@ -854,12 +816,12 @@ async def serve_google_call(
                     metadata.get("from") if isinstance(metadata, dict) else None
                 )
                 call_diag["caller_number_available"] = caller_phone is not None
-                await play_text(DISCLOSURE, "en", turn_epoch, allow_barge_in=False)
+                await play_phone_greeting()
                 try:
                     async with asyncio.timeout(float(os.getenv(
                         "MOTABHAI_CONSENT_TIMEOUT_SECONDS", "30"
                     ))):
-                        audio_consent = await _wait_for_audio_consent(websocket, leg, play_text)
+                        audio_consent = await _wait_for_audio_consent(websocket, leg, play_phone_greeting)
                 except TimeoutError:
                     call_diag["close_reason"] = "audio_consent_timeout"
                     return
@@ -872,28 +834,19 @@ async def serve_google_call(
                     call_state.update({
                         "stage": "ready",
                         "preferred_language": profile.get("preferred_language"),
-                        "caller_name": profile.get("caller_name"),
-                        "assistant_name": profile.get("assistant_name") or "Phone AI Assistant",
-                        "assistant_voice": profile.get("assistant_voice") if profile.get("assistant_voice") in {"male", "female"} else None,
+                        "caller_name": None,
+                        "assistant_name": "Ph2AI",
+                        "assistant_voice": None,
                         "onboarding_complete": True,
                         "save_consent": True,
                     })
-                    caller_name = call_state["caller_name"]
-                    assistant_name = call_state["assistant_name"]
-                    if assistant_name == "Phone AI Assistant":
-                        welcome = f"Hello{', ' + caller_name if caller_name else ''}. I am your Phone AI Assistant. How can I help you today?"
-                    else:
-                        welcome = f"Hello{', ' + caller_name if caller_name else ''}. I am {assistant_name}. How can I help you today?"
                     call_language = call_state["preferred_language"]
                     call_diag["returning_profile"] = True
                     call_diag["onboarding_complete"] = True
                 else:
-                    welcome = FIRST_CALL_WELCOME
                     call_language = "en"
                     call_diag["returning_profile"] = False
-                    call_diag["onboarding_complete"] = False
-                if translation_manager and translation_manager.is_ready():
-                    welcome += " To start a translated call, press 9."
+                    call_diag["onboarding_complete"] = True
                 if os.getenv("MOTABHAI_LIVE_VOICE_ENABLED", "1").strip() != "0":
                     try:
                         await _serve_live_conversation(
@@ -924,14 +877,7 @@ async def serve_google_call(
                         return
                 processor_task = asyncio.create_task(process_turns(), name="gemini-turn-processor")
                 reader_task = asyncio.create_task(receive_audio(), name="exotel-audio-reader")
-                playback_task = asyncio.create_task(
-                    play_text(welcome, call_language, turn_epoch, allow_barge_in=False),
-                    name="ph2ai-greeting",
-                )
-                try:
-                    await playback_task
-                finally:
-                    greeting_done.set()
+                greeting_done.set()
                 done, _pending = await asyncio.wait(
                     {reader_task, processor_task}, return_when=asyncio.FIRST_COMPLETED
                 )

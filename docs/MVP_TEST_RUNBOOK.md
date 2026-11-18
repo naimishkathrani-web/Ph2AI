@@ -1,6 +1,6 @@
 # Ph2AI MVP test runbook
 
-Updated 12 November 2026. This runbook separates local checks from tests that send paid model requests, real SMS, or telephone calls. Use synthetic audio and allowlisted test numbers only. Never put message text, phone numbers, call IDs, audio, or the token-bearing WebSocket URL in screenshots or logs.
+Updated 18 November 2026. This runbook separates local checks from tests that send paid model requests, real SMS, or telephone calls. Use synthetic audio and allowlisted test numbers only. Never put message text, phone numbers, call IDs, audio, or the token-bearing WebSocket URL in screenshots or logs.
 
 ## 1. Prepare the local environment
 
@@ -26,7 +26,7 @@ The suite uses synthetic data and mocks. It checks:
 |---|---|
 | Audio resampling / chunking | PCM16 alignment, resampling and provider-sized packets |
 | Provider protocol | Exotel event metadata, bounded base64 audio, outbound packet shape |
-| Onboarding | One-turn male/female voice choice; voice is saved only after an explicit remember request |
+| Welcome | A fixed Ph2AI greeting and Google US-processing disclosure plays when the Exotel media stream starts; no setup questions are asked |
 | Live voice | Bidirectional audio stream, interruption handling, no spoken transcript echo, and grounded Google Search for current questions |
 | Model response parser | JSON/plain-text responses and empty-answer rejection |
 | Readiness | Voice setup state and truthful disabled-translation status |
@@ -75,8 +75,8 @@ First check the deployed service's `/health` and `/readiness` endpoints. Confirm
 Place one short test call and proceed in this order:
 
 1. **Consent decline:** do not press 1. Confirm no AI conversation starts and the call ends safely.
-2. **Consent accepted:** call again and press 1 only after hearing the disclosure. Confirm the greeting plays.
-3. **First-call setup:** after the greeting, choose male or female, or start asking a question. Confirm the answer comes without caller-name, assistant-name, or language-confirmation steps. Interrupt one answer naturally and confirm the assistant stops and listens.
+2. **Consent accepted:** call again and press 1 only after hearing the prerecorded disclosure. Confirm Gemini begins listening without another greeting or setup question.
+3. **Direct conversation:** ask a question immediately, interrupt one answer naturally, and ask a follow-up. Confirm Gemini responds to the follow-up without repeating the question.
 4. **Voice persistence:** say “remember this voice” with your selection. Confirm the answer acknowledges saving, then make a later call and verify the selected voice is used. Without that request, confirm no profile is written.
 5. **Conversation and search:** ask a short everyday question and a current question such as “find jobs available today near [city].” Confirm the everyday answer starts promptly, does not repeat the question, and the job answer names current sources/listings. Try a natural interruption and follow-up.
 6. **Language:** ask one short question in a supported non-English language. Confirm a concise answer in that language.

@@ -5,7 +5,13 @@ from fastapi.testclient import TestClient
 
 from motabhai.audio import Resampler, chunks
 from motabhai.bridge import BridgeRegistry
-from motabhai.google_voice import _advance_onboarding, _parse_model_response, _voice_preference_from_transcript
+from motabhai.google_voice import (
+    LIVE_SYSTEM_INSTRUCTION,
+    _advance_onboarding,
+    _parse_model_response,
+    _phone_greeting_audio,
+    _voice_preference_from_transcript,
+)
 from motabhai.profiles import normalize_e164
 from motabhai.profiles import CallerProfileStore
 from motabhai.server import ExotelLeg, ProtocolError, Settings, create_app
@@ -33,6 +39,18 @@ def test_audio_resampling_and_packet_chunks():
     assert len(packets[0]) == 3200
     with pytest.raises(ValueError):
         Resampler(8000, 16000).convert(b"\x00")
+
+
+def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
+    pcm, rate = _phone_greeting_audio()
+    assert rate == 8000
+    assert len(pcm) > 0 and len(pcm) % 2 == 0
+    assert 5 <= len(pcm) / (rate * 2) <= 20
+
+
+def test_live_voice_prompt_skips_setup_and_question_repetition():
+    assert "Do not repeat, quote, summarize, or transcribe" in LIVE_SYSTEM_INSTRUCTION
+    assert "Do not ask the caller to choose a male or female voice" in LIVE_SYSTEM_INSTRUCTION
 
 
 def test_provider_audio_protocol_bounds_and_packing():
