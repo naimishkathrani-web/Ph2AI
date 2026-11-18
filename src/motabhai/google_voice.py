@@ -365,7 +365,7 @@ async def _serve_live_conversation(
         async def receive_gemini():
             nonlocal output_resampler
             nonlocal input_final_at, first_reply_audio_seen, reply_started_at
-            async for message in session.receive():
+            async for message in _receive_live_messages(session):
                 content = message.server_content
                 if content is None:
                     if message.go_away is not None:
@@ -428,6 +428,21 @@ async def _serve_live_conversation(
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def _receive_live_messages(session):
+    """Keep the phone session open across the SDK's per-turn iterators."""
+    while True:
+        turn_completed = False
+        async for message in session.receive():
+            content = getattr(message, "server_content", None)
+            if content is not None and content.turn_complete:
+                turn_completed = True
+            yield message
+        # The SDK ends receive() after a complete response turn. Start the next
+        # receive iterator for the next caller turn; stop only on session close.
+        if not turn_completed:
+            return
 async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> bool:
     """Consume and discard audio until the caller accepts by pressing 1."""
     while True:

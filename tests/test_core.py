@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import pytest
+from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from motabhai.audio import Resampler, chunks
@@ -10,6 +11,7 @@ from motabhai.google_voice import (
     _advance_onboarding,
     _parse_model_response,
     _phone_greeting_audio,
+    _receive_live_messages,
     _voice_preference_from_transcript,
 )
 from motabhai.profiles import normalize_e164
@@ -51,6 +53,26 @@ def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
 def test_live_voice_prompt_skips_setup_and_question_repetition():
     assert "Do not repeat, quote, summarize, or transcribe" in LIVE_SYSTEM_INSTRUCTION
     assert "Do not ask the caller to choose a male or female voice" in LIVE_SYSTEM_INSTRUCTION
+
+
+def test_live_receiver_stays_open_across_multiple_model_turns():
+    class LiveSession:
+        def __init__(self):
+            self.receive_calls = 0
+
+        async def receive(self):
+            self.receive_calls += 1
+            if self.receive_calls <= 2:
+                yield SimpleNamespace(server_content=None)
+                yield SimpleNamespace(server_content=SimpleNamespace(turn_complete=True))
+
+    async def scenario():
+        session = LiveSession()
+        messages = [message async for message in _receive_live_messages(session)]
+        assert len(messages) == 4
+        assert session.receive_calls == 3  # the third iterator signals session close
+
+    asyncio.run(scenario())
 
 
 def test_provider_audio_protocol_bounds_and_packing():
