@@ -8,6 +8,7 @@ from motabhai.translation import TranslationCallManager, _LANGUAGES
 def _enable_test_config(monkeypatch):
     values = {
         "MOTABHAI_TRANSLATION_ENABLED": "1",
+        "MOTABHAI_TRANSLATION_GLOBAL_PROCESSING_ACK": "1",
         "GOOGLE_CLOUD_PROJECT": "unit-test-project",
         "GOOGLE_CLOUD_LOCATION": "us",
         "GOOGLE_TEXT_MODEL": "gemini-3.5-flash",
@@ -29,9 +30,16 @@ def test_translation_is_off_by_default(monkeypatch):
     assert TranslationCallManager().is_ready() is False
 
 
-def test_translation_language_menu_includes_current_tts_supported_languages():
+def test_translation_language_menu_matches_live_translate_choices():
     assert _LANGUAGES["7"] == "fr-FR"
     assert _LANGUAGES["8"] == "de-DE"
+    assert _LANGUAGES["9"] == "ur"
+
+
+def test_translation_requires_global_processing_acknowledgement(monkeypatch):
+    _enable_test_config(monkeypatch)
+    monkeypatch.delenv("MOTABHAI_TRANSLATION_GLOBAL_PROCESSING_ACK")
+    assert TranslationCallManager().is_ready() is False
 
 
 def test_cloud_run_translation_requires_explicit_single_instance_mode(monkeypatch):

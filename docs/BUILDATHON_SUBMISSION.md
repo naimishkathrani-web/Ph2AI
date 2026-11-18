@@ -38,11 +38,11 @@ Google AI would power spoken assistance, SMS question answering and live speech 
 
 ## Google AI model(s) to select
 
-Gemini API and Gemini Live, where offered by the form, as planned components subject to account access and testing.
+Gemini API and Gemini Live, where offered by the form, as planned components subject to account access and testing. The proposed translated-call model is the Preview model `gemini-3.5-live-translate-preview`; it is documented as global-only and is not enabled or validated for live calls.
 
 ## How will you leverage the selected Google AI models?
 
-We will evaluate a suitable Gemini model for concise Assist answers and SMS conversations, and Gemini Live or Google speech services for spoken interaction. Gemini Live Translate is the planned person-to-person translation component; access and selected language pairs must be tested. MotaBhai will coordinate inbound Exotel audio and an outbound adapter using Exotel or another provider, keeping two translation directions distinct. Language preferences and call-control decisions remain application responsibilities. V1 will share the AI services for explicitly requested chat assistance and translated audio during app voice/video. These are planned integrations; the confirmed predecessor uses Meta models.
+We will evaluate a suitable Gemini model for concise Assist answers and SMS conversations, and Gemini Live or Google speech services for spoken interaction. Gemini 3.5 Live Translate Preview is the proposed person-to-person speech translation component; its global endpoint is not restricted to India or the US, and access, latency, and selected language pairs must be tested before any live call. MotaBhai will coordinate inbound Exotel audio and an outbound adapter using Exotel or another provider, keeping two translation directions distinct. Language preferences and call-control decisions remain application responsibilities. V1 will share the AI services for explicitly requested chat assistance and translated audio during app voice/video. These are planned integrations; the confirmed predecessor uses Meta models.
 
 ## Development platforms
 

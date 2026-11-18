@@ -92,8 +92,8 @@ def build():
         "Stage: Early MVP\n"
         "Track: Open Innovation\n"
         "Problem Statement: Language blocks access to schemes and cross-language business calls for "
-        "feature-phone and mid-range users in India. Motabhai puts Google Gemini Assist and Gemini "
-        "Live Translate on a normal phone call and SMS with no app.",
+        "feature-phone and mid-range users in India. Motabhai combines Google Gemini Assist with a "
+        "planned translated-call service for ordinary phones.",
         top=1.6,
         size=18,
     )
@@ -119,7 +119,7 @@ def build():
         s,
         [
             "Assist: dial or SMS Motabhai. Google speech detects language from the first sentence; Gemini answers in that language. No Aadhaar/OTP. No eligibility decisions.",
-            "Translate: dial Motabhai, enter the other number (#). Gemini Live Translate bridges both phones speech-to-speech. Both sides can be feature phones.",
+            "Translate (planned): dial Motabhai and enter the other number. A two-way speech translation bridge is being built for ordinary phones.",
             "Not a telecom: callers keep their SIM. We sell AI minutes (UPI/prepaid, MSME packs, civic pilots). Telco/OEM wholesale is later scale.",
             "Built with Cursor + Google Gemini APIs. Phone bridge for India voice/SMS. Preference stored in Postgres (number + language only).",
             "Safety: consent before Translate; no ads; no sale of call content.",
@@ -182,7 +182,8 @@ def build():
         [
             "Gemini API: Assist brain—short answers, preferred language, safety refusals (no Aadhaar/OTP/eligibility claims).",
             "Google speech + Gemini Live: hear the caller, language detection, natural spoken replies on Assist.",
-            "Gemini Live Translate: person-to-person speech-to-speech across Indian and global languages on the bridged call.",
+            "Translate model under evaluation: Gemini 3.5 Live Translate Preview, two streaming sessions, one per direction. Google documents 70+ languages, including Urdu.",
+            "Model status: global endpoint only; audio processing is not restricted to India or the US. Preview access, latency, language quality, and live-call routing remain unverified; Translate is disabled.",
             "Not using for MVP: Gemma, Lyria, Nano Banana, Gemini Omni—unless a later feature clearly needs them.",
             "Why Google: multilingual India coverage, Live Translate product fit, Buildathon scoring on depth of Google AI use.",
         ],
@@ -198,7 +199,7 @@ def build():
             "Sell AI service, not airtime: prepaid Assist/Translate minutes, MSME packs, NGO/civic sponsored lines.",
             "Later: VoIP app; wholesale to telcos/OEMs who may resell inside their plans.",
             "Primary market: India. Secondary later: diaspora corridors (UAE, USA, UK, Canada, Singapore).",
-            "Status: early MVP Assist path live; Translate + full Gemini cutover next; City Buildathon 20-21 Nov to harden demo.",
+            "Status: Assist is the live demo path. Translate remains disabled pending a shared cross-instance audio relay, global-processing review, and end-to-end tests.",
             "Ask: Ahmedabad shortlist; Google AI/Cloud credits; MSME and civic pilot introductions.",
         ],
         size=15,

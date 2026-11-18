@@ -102,7 +102,7 @@ def build():
     pdf.bullets(
         [
             "Assist: dial or SMS Motabhai. Speech detects language from the first sentence; Gemini answers in that language. No Aadhaar/OTP. No eligibility decisions.",
-            "Translate: dial Motabhai, enter the other number (#). Gemini Live Translate bridges both phones. Both sides can be feature phones.",
+            "Translate (planned): dial Motabhai and enter the other number. A two-way speech translation bridge is being built for ordinary phones.",
             "Not a telecom: UPI/prepaid Assist & Translate minutes, MSME packs, civic pilots. Telco/OEM wholesale is later scale.",
             "Built in Cursor against Gemini APIs and Google Cloud. India phone/SMS bridge for reach. Postgres stores number + preferred language only.",
             "Safety: consent before Translate; no ads; no sale of call content.",
@@ -147,7 +147,8 @@ def build():
         [
             "Gemini API: Assist brain - short answers, preferred language, safety refusals.",
             "Google speech + Gemini Live: hear caller, language detection, spoken Assist replies.",
-            "Gemini Live Translate: person-to-person speech-to-speech on the bridged call (Indian + global languages).",
+            "Translate model under evaluation: Gemini 3.5 Live Translate Preview, two streaming sessions, one per direction. Google documents 70+ languages, including Urdu.",
+            "Model status: global endpoint only, not restricted to India or the US. Preview access, latency, language quality, and live-call routing remain unverified; Translate is disabled.",
             "Not for MVP: Gemma, Lyria, Nano Banana, Gemini Omni unless a later feature needs them.",
             "Why Google: multilingual India coverage, Live Translate fit, Buildathon depth-of-Google-AI scoring.",
         ]
@@ -161,7 +162,7 @@ def build():
             "Sell AI service, not airtime: prepaid Assist/Translate minutes, MSME packs, NGO/civic sponsored lines.",
             "Later: VoIP app; wholesale to telcos/OEMs who may resell inside their plans.",
             "Primary market India; secondary later diaspora corridors (UAE, USA, UK, Canada, Singapore).",
-            "Status: early MVP Assist path live; Translate + full Gemini cutover next.",
+            "Status: Assist is the live demo path. Translate remains disabled pending a shared cross-instance audio relay, global-processing review, and end-to-end tests.",
             "City Buildathon 20-21 Nov: harden multilingual Assist, ship Translate demo, pitch live - not a blank start.",
             "Ask: Ahmedabad shortlist; Google AI/Cloud credits; MSME and civic pilot intros.",
         ],
