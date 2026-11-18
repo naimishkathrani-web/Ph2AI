@@ -2,7 +2,7 @@ import asyncio
 
 import pytest
 
-from motabhai.translation import TranslationCallManager
+from motabhai.translation import TranslationCallManager, _LANGUAGES
 
 
 def _enable_test_config(monkeypatch):
@@ -27,6 +27,11 @@ def _enable_test_config(monkeypatch):
 def test_translation_is_off_by_default(monkeypatch):
     monkeypatch.delenv("MOTABHAI_TRANSLATION_ENABLED", raising=False)
     assert TranslationCallManager().is_ready() is False
+
+
+def test_translation_language_menu_includes_current_tts_supported_languages():
+    assert _LANGUAGES["7"] == "fr-FR"
+    assert _LANGUAGES["8"] == "de-DE"
 
 
 def test_cloud_run_translation_requires_explicit_single_instance_mode(monkeypatch):

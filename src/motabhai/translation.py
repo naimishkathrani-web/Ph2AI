@@ -28,6 +28,7 @@ _ALLOWED_HOSTS = {"api.in.exotel.com", "api.exotel.com"}
 _LANGUAGES = {
     "1": "en-IN", "2": "hi-IN", "3": "gu-IN",
     "4": "ta-IN", "5": "te-IN", "6": "mr-IN",
+    "7": "fr-FR", "8": "de-DE",
 }
 _DISCLOSURE = (
     "Hello. This is an AI translated call. Your speech will be processed by Google "
@@ -95,7 +96,8 @@ class TranslationCallManager:
         await self._say(
             caller_leg, client,
             "Choose the language you will speak. Press 1 for English, 2 for Hindi, "
-            "3 for Gujarati, 4 for Tamil, 5 for Telugu, or 6 for Marathi.",
+            "3 for Gujarati, 4 for Tamil, 5 for Telugu, 6 for Marathi, "
+            "7 for French, or 8 for German.",
         )
         caller_key = await self._collect_digits(websocket, caller_leg, max_digits=1)
         caller_language = _LANGUAGES.get(caller_key or "")
@@ -115,7 +117,8 @@ class TranslationCallManager:
         await self._say(
             caller_leg, client,
             "Choose the language the recipient should hear. Press 1 for English, 2 for Hindi, "
-            "3 for Gujarati, 4 for Tamil, 5 for Telugu, or 6 for Marathi.",
+            "3 for Gujarati, 4 for Tamil, 5 for Telugu, 6 for Marathi, "
+            "7 for French, or 8 for German.",
         )
         language_key = await self._collect_digits(websocket, caller_leg, max_digits=1)
         recipient_language = _LANGUAGES.get(language_key or "")

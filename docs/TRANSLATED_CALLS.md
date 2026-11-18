@@ -8,6 +8,8 @@ For a controlled, low-volume rehearsal, the simplest safe topology is one Cloud 
 
 The application now fails closed on Cloud Run unless `MOTABHAI_TRANSLATION_SESSION_MODE=single_instance` is explicitly set. That flag is an operator acknowledgement; it does **not** inspect Cloud Run's scaling configuration. Before setting it, verify that the deployed service has a maximum of one instance and starts one Uvicorn worker. Keep `MOTABHAI_TRANSLATION_ENABLED=0` until the deployment settings, allowlist, Exotel outbound permission, and both-party consent flow are checked. Local tests do not require the Cloud Run mode.
 
+A read-only check on 19 November found the active service at revision `ph2ai-mvp-00008-6mw`, 100% traffic, concurrency 4, and a 600-second timeout. No explicit maximum-instance limit is configured, so this service does not meet the in-memory MVP condition. The caller-facing language menu now includes French (`fr-FR`) and German (`de-DE`) in addition to the existing six choices. Urdu remains out of the menu until speech output is verified for the exact deployed TTS model and route.
+
 Current Cloud Run state was not changed as part of this work. The production inbound assistant remains on its existing revision and configuration.
 
 ## Scaling beyond the MVP
