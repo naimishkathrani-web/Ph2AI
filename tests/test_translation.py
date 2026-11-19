@@ -132,6 +132,22 @@ def test_recipient_keypad_test_flow_is_off_by_default_and_consumed_once(monkeypa
     assert results.count(False) == 7
 
 
+def test_test_destination_override_is_off_by_default_and_used_once(monkeypatch):
+    manager = TranslationCallManager()
+    assert asyncio.run(manager._consume_test_destination()) is None
+
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_TEST_DESTINATION_ONCE", "+919110829693")
+
+    async def consume_concurrently():
+        return await asyncio.gather(*(
+            manager._consume_test_destination() for _ in range(8)
+        ))
+
+    results = asyncio.run(consume_concurrently())
+    assert results.count("+919110829693") == 1
+    assert results.count(None) == 7
+
+
 def test_caller_name_extraction_accepts_field_aliases_and_short_asr_transcripts():
     assert _caller_name_from_fields({"name": "Naimish"}) == "Naimish"
     assert _caller_name_from_fields({"caller_name": "Naimish Kathrani"}) == "Naimish Kathrani"

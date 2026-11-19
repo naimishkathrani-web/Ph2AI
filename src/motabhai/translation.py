@@ -216,6 +216,8 @@ class TranslationCallManager:
         self._caller_consent_bypass_lock = asyncio.Lock()
         self._recipient_keypad_test_consumed = False
         self._recipient_keypad_test_lock = asyncio.Lock()
+        self._test_destination_consumed = False
+        self._test_destination_lock = asyncio.Lock()
 
     async def _consume_caller_consent_bypass(self) -> bool:
         """Use the explicitly armed caller-consent bypass for one live test only."""
@@ -236,6 +238,18 @@ class TranslationCallManager:
                 return False
             self._recipient_keypad_test_consumed = True
             return True
+
+    async def _consume_test_destination(self) -> str | None:
+        """Use a preconfigured destination for one live test, avoiding DTMF entry."""
+        raw_destination = os.getenv("MOTABHAI_TRANSLATION_TEST_DESTINATION_ONCE", "").strip()
+        destination = normalize_e164(raw_destination)
+        if not destination:
+            return None
+        async with self._test_destination_lock:
+            if self._test_destination_consumed:
+                return None
+            self._test_destination_consumed = True
+            return destination
 
     def is_ready(self) -> bool:
         try:
@@ -366,12 +380,23 @@ class TranslationCallManager:
             return None
         call_diag["global_processing_consent"] = True
         call_diag["translated_call_stage"] = "collecting_recipient_number"
-        await self._say(
-            caller_leg, client,
-            "Enter the destination number with its country code, then press pound. For India, use 91 followed by the ten-digit number.",
-        )
-        digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
-        destination = _normalize_spoken_number(digits)
+        destination = await self._consume_test_destination()
+        if destination:
+            try:
+                _require_destination(destination, config)
+            except RuntimeError:
+                call_diag["translated_call_stage"] = "test_destination_not_allowed"
+                await self._say(caller_leg, client, "The configured test destination isn't available for this demo.")
+                return None
+            call_diag["translated_call_stage"] = "using_test_destination"
+            await self._say(caller_leg, client, "Calling the recipient selected for this one-time test now.")
+        else:
+            await self._say(
+                caller_leg, client,
+                "Enter the destination number with its country code, then press pound. For India, use 91 followed by the ten-digit number.",
+            )
+            digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
+            destination = _normalize_spoken_number(digits)
         if not destination:
             call_diag["translated_call_stage"] = "number_not_recognized"
             await self._say(caller_leg, client, "I didn't receive a valid number, so I didn't place the call.")
