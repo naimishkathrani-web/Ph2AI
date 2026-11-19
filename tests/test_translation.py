@@ -5,7 +5,7 @@ import pytest
 
 from motabhai.translation import (
     TranslationCallManager, _language_tag, _normalize_spoken_number,
-    _require_destination, _voice_name,
+    _require_destination, _voice_name, _consent_decision,
 )
 
 
@@ -87,6 +87,16 @@ def test_translation_requires_global_processing_acknowledgement(monkeypatch):
     _enable_test_config(monkeypatch)
     monkeypatch.delenv("MOTABHAI_TRANSLATION_GLOBAL_PROCESSING_ACK")
     assert TranslationCallManager().is_ready() is False
+
+
+def test_global_processing_consent_accepts_explicit_yes_and_reprompts_unclear():
+    assert _consent_decision({"confirmed": True}) is True
+    assert _consent_decision({"confirmed": False, "answer": "yes"}) is True
+    assert _consent_decision({"confirmed": "true"}) is True
+    assert _consent_decision({"confirmed": False, "answer": "no"}) is False
+    assert _consent_decision({"confirmed": False}) is None
+    assert _consent_decision({"confirmed": "false"}) is None
+    assert _consent_decision({"answer": "unclear"}) is None
 
 
 def test_exotel_dual_channel_recording_is_started_with_explicit_action(monkeypatch):

@@ -67,6 +67,39 @@ def _clean_name(value) -> str | None:
     return value
 
 
+def _consent_decision(fields: dict) -> bool | None:
+    """Return explicit yes/no; leave malformed or unclear model output undecided."""
+    confirmed = fields.get("confirmed")
+    answer = fields.get("answer")
+    if confirmed is True:
+        return True
+    if (confirmed is False or
+            isinstance(confirmed, str) and confirmed.casefold().strip() == "false") and not answer:
+        return None
+    value = answer if answer is not None else confirmed
+    if isinstance(value, bool):
+        return value
+    if not isinstance(value, str):
+        return None
+    normalized = " ".join(value.casefold().strip().strip(".!?,;:").split())
+    yes_values = {
+        "yes", "yeah", "yep", "yes i agree", "i agree", "agree", "agreed",
+        "okay", "ok", "sure", "affirmative", "true", "haan", "han", "ha",
+        "હા", "હાં", "हो", "होय", "हां", "हाँ", "ஆம்", "అవును", "ಹೌದು",
+        "അതെ", "ہاں", "جی", "হ্যাঁ", "ਹਾਂ", "oui", "ja", "sí", "sim",
+    }
+    no_values = {
+        "no", "nope", "nah", "not", "false", "नहीं", "नहि", "નહીં", "ના",
+        "नाही", "नको", "இல்லை", "కాదు", "ಇಲ್ಲ", "അല്ല", "نہیں", "نہ", "না",
+        "ਨਹੀਂ", "non", "nein",
+    }
+    if normalized in yes_values:
+        return True
+    if normalized in no_values:
+        return False
+    return None
+
+
 def _normalize_spoken_number(value) -> str | None:
     if not isinstance(value, str):
         return None
@@ -252,10 +285,28 @@ class TranslationCallManager:
         )
         consent = await self._collect_spoken_fields(
             websocket, caller_leg, client,
-            "Return JSON with confirmed set to true only if the caller clearly agrees to the disclosed global processing "
-            "and asks to continue. Return false for no, uncertainty, or silence.",
+            "The caller heard the global-processing disclosure. Return JSON with confirmed as a JSON boolean "
+            "and answer as exactly one of yes, no, unclear. Map a clear affirmative in any language to answer yes "
+            "and confirmed true; map a clear refusal to answer no and confirmed false. Use unclear for silence, "
+            "uncertainty, or anything ambiguous. Do not turn a clear yes into no.",
         )
-        if consent.get("confirmed") is not True:
+        consent_decision = _consent_decision(consent)
+        if consent_decision is None:
+            await self._say(
+                caller_leg, client,
+                "I didn't catch your answer. Say yes to start live translation, or no to continue with assistance.",
+            )
+            consent = await self._collect_spoken_fields(
+                websocket, caller_leg, client,
+                "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
+                "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
+                "and uncertainty or silence to unclear. Do not turn a clear yes into no.",
+            )
+            consent_decision = _consent_decision(consent)
+        call_diag["global_processing_consent_result"] = (
+            "yes" if consent_decision is True else "no" if consent_decision is False else "unclear"
+        )
+        if consent_decision is not True:
             call_diag["translated_call_stage"] = "global_processing_declined"
             await self._say(
                 caller_leg, client,

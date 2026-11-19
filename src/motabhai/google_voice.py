@@ -52,6 +52,8 @@ LIVE_SYSTEM_INSTRUCTION = (
     "You can help arrange a live translated phone call when the caller asks to dial or connect someone. "
     "Never tell the caller that you cannot place calls. When they request a translated call, acknowledge "
     "briefly and do not ask for their name or number; Ph2AI will collect the call details next. "
+    "Never ask the caller to consent to a call or simulate the translated-call consent step. "
+    "Only the phone service asks for processing consent after it has taken over the call. "
     "Do not claim that dialing, ringing, connecting, or a call handoff has started unless the phone service confirms it. "
     "Never ask for Aadhaar, OTPs, bank details, or PINs. Do not claim "
     "to remember a voice preference unless the caller explicitly asks you to remember it. "
@@ -375,16 +377,20 @@ async def _serve_live_conversation(
                         if digit == "*":
                             dtmf_number = ""
                         elif digit == "#":
+                            call_diag["dtmf_terminators_received"] = call_diag.get("dtmf_terminators_received", 0) + 1
+                            call_diag["dtmf_digits_buffered"] = len(dtmf_number)
                             if len(dtmf_number) in {10, 11, 12} and translation_manager and translation_manager.is_ready():
                                 call_state["pending_dial_number"] = dtmf_number
                                 call_diag["translation_requested"] = True
                                 call_diag["call_handoff_source"] = "dtmf_number"
+                                call_diag["dtmf_handoff"] = True
                                 with contextlib.suppress(Exception):
                                     await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                                 return
                             dtmf_number = ""
                         elif digit.isdigit() and len(digit) <= 15:
                             dtmf_number = (dtmf_number + digit)[-15:]
+                            call_diag["dtmf_digits_buffered"] = len(dtmf_number)
                     elif kind == "stop":
                         call_diag["close_reason"] = "provider_stop"
                         return
@@ -427,28 +433,26 @@ async def _serve_live_conversation(
                     call_diag["input_transcription_updates"] = (
                         call_diag.get("input_transcription_updates", 0) + 1
                     )
+                    transcript = content.input_transcription.text.strip()
+                    if translation_manager and translation_manager.is_ready():
+                        intent_transcript = translation_manager.merge_intent_transcript(
+                            intent_transcript, transcript,
+                        )
+                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                        call_state["last_caller_transcript"] = intent_transcript
+                        if translation_manager.is_call_request(intent_transcript):
+                            call_diag["translation_requested"] = True
+                            call_diag["call_handoff_source"] = "input_transcription"
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
                     if content.input_transcription.finished:
-                        transcript = content.input_transcription.text.strip()
                         call_diag["final_input_transcriptions"] = (
                             call_diag.get("final_input_transcriptions", 0) + 1
                         )
-                        if translation_manager and translation_manager.is_ready():
-                            intent_transcript = translation_manager.merge_intent_transcript(
-                                intent_transcript, transcript,
-                            )
-                            call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
-                            transcript = intent_transcript
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
-                        if translation_manager and translation_manager.is_ready():
-                            call_state["last_caller_transcript"] = transcript
-                            if translation_manager.is_call_request(transcript):
-                                call_diag["translation_requested"] = True
-                                call_diag["call_handoff_source"] = "final_transcription"
-                                with contextlib.suppress(Exception):
-                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
-                                return
                 if content.interrupted:
                     output_buffer.clear()
                     output_resampler = Resampler(24000, leg.sample_rate)
@@ -573,6 +577,9 @@ async def serve_google_call(
         "final_input_transcriptions": 0,
         "intent_match_checks": 0,
         "dtmf_events_received": 0,
+        "dtmf_terminators_received": 0,
+        "dtmf_digits_buffered": 0,
+        "dtmf_handoff": False,
         "call_handoff_source": None,
         "translated_call_stage": None,
         "translation_requested": False,
@@ -1068,7 +1075,10 @@ async def serve_google_call(
             "translation_requested", "call_handoff_source", "translation_ready",
             "translated_call_stage", "translated_call_started", "call_setup_error",
             "exotel_http_status", "exotel_error_code", "global_processing_consent",
+            "global_processing_consent_result",
             "recording_consent", "live_session_opened", "turns_completed",
+            "dtmf_events_received", "dtmf_terminators_received",
+            "dtmf_digits_buffered", "dtmf_handoff",
         )
         trace = {key: call_diag[key] for key in safe_fields if key in call_diag}
         print(json.dumps({"event": "ph2ai_call_trace", **trace}, separators=(",", ":")), flush=True)
