@@ -14,7 +14,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from motabhai.audio import Resampler, chunks
-from motabhai.profiles import CallerProfileStore, normalize_e164, profile_store_from_env
+from motabhai.profiles import CallerProfileStore, normalize_inbound_caller, profile_store_from_env
 from fastapi import WebSocket, WebSocketDisconnect
 
 
@@ -384,7 +384,23 @@ async def _serve_live_conversation(
                     if message.go_away is not None:
                         call_diag["live_go_away"] = True
                     continue
+                interim = getattr(content, "interim_input_transcription", None)
+                if interim and interim.text:
+                    call_diag["input_transcription_updates"] = (
+                        call_diag.get("input_transcription_updates", 0) + 1
+                    )
+                    if translation_manager and translation_manager.is_ready():
+                        call_state["last_caller_transcript"] = interim.text[:500]
+                        if translation_manager.is_call_request(interim.text):
+                            call_diag["translation_requested"] = True
+                            call_diag["call_handoff_source"] = "interim_transcription"
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
                 if content.input_transcription and content.input_transcription.text:
+                    call_diag["input_transcription_updates"] = (
+                        call_diag.get("input_transcription_updates", 0) + 1
+                    )
                     if content.input_transcription.finished:
                         transcript = content.input_transcription.text.strip()
                         input_final_at = asyncio.get_running_loop().time()
@@ -394,6 +410,9 @@ async def _serve_live_conversation(
                             call_state["last_caller_transcript"] = transcript[:500]
                             if translation_manager.is_call_request(transcript):
                                 call_diag["translation_requested"] = True
+                                call_diag["call_handoff_source"] = "final_transcription"
+                                with contextlib.suppress(Exception):
+                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                                 return
                 if content.interrupted:
                     output_buffer.clear()
@@ -514,6 +533,8 @@ async def serve_google_call(
         "last_synthesis_ms": None, "suppressed_input_frames": 0,
         "rate_limited_turns": 0, "backoff_turns": 0,
         "last_batch_segments": 0,
+        "input_transcription_updates": 0,
+        "call_handoff_source": None,
         "translation_requested": False,
         "translated_call_started": False,
     })
@@ -859,7 +880,7 @@ async def serve_google_call(
                 leg.start(event)
                 call_diag["start_events"] += 1
                 metadata = event.get("start")
-                caller_phone = normalize_e164(
+                caller_phone = normalize_inbound_caller(
                     metadata.get("from") if isinstance(metadata, dict) else None
                 )
                 call_diag["caller_number_available"] = caller_phone is not None

@@ -16,7 +16,7 @@ from motabhai.google_voice import (
     _voice_preference_from_transcript,
 )
 from motabhai.translation import TranslationCallManager, _language_tag, _normalize_spoken_number
-from motabhai.profiles import normalize_e164
+from motabhai.profiles import normalize_e164, normalize_inbound_caller
 from motabhai.profiles import CallerProfileStore
 from motabhai.server import ExotelLeg, ProtocolError, Settings, create_app
 
@@ -77,6 +77,13 @@ def test_translation_phone_and_language_normalization():
     assert _normalize_spoken_number("0014155550123") == "+14155550123"
     assert _language_tag("Hindi") == "hi-IN"
     assert _language_tag("fr-FR") == "fr-FR"
+
+
+def test_inbound_exotel_caller_accepts_indian_trunk_prefix():
+    assert normalize_inbound_caller("07016899689") == "+917016899689"
+    assert normalize_inbound_caller("7016899689") == "+917016899689"
+    assert normalize_inbound_caller("+919876543210") == "+919876543210"
+    assert normalize_inbound_caller("unknown") is None
 
 
 def test_live_receiver_stays_open_across_multiple_model_turns():

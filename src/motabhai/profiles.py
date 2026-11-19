@@ -31,6 +31,18 @@ def normalize_e164(value: Any) -> str | None:
     return None
 
 
+def normalize_inbound_caller(value: Any) -> str | None:
+    """Normalize caller IDs from the India Exotel line, including trunk-prefix form."""
+    if not isinstance(value, str):
+        return None
+    digits = re.sub(r"\D", "", value.strip())
+    if len(digits) == 11 and digits.startswith("0") and digits[1] in "6789":
+        return "+91" + digits[1:]
+    if len(digits) == 10 and digits[0] in "6789":
+        return "+91" + digits
+    return normalize_e164(value)
+
+
 class CallerProfileStore:
     """Small Firestore adapter; no write is possible without explicit consent."""
 
