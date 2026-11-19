@@ -5,7 +5,7 @@ import pytest
 
 from motabhai.translation import (
     TranslationCallManager, _language_tag, _normalize_spoken_number,
-    _require_destination, _voice_name, _consent_decision,
+    _require_destination, _voice_name, _consent_decision, _caller_name_from_fields,
 )
 
 
@@ -97,6 +97,14 @@ def test_global_processing_consent_accepts_explicit_yes_and_reprompts_unclear():
     assert _consent_decision({"confirmed": False}) is None
     assert _consent_decision({"confirmed": "false"}) is None
     assert _consent_decision({"answer": "unclear"}) is None
+
+
+def test_caller_name_extraction_accepts_field_aliases_and_short_asr_transcripts():
+    assert _caller_name_from_fields({"name": "Naimish"}) == "Naimish"
+    assert _caller_name_from_fields({"caller_name": "Naimish Kathrani"}) == "Naimish Kathrani"
+    assert _caller_name_from_fields({"transcript": "My name is Naimish"}) == "Naimish"
+    assert _caller_name_from_fields({"transcript": "Naimish"}) == "Naimish"
+    assert _caller_name_from_fields({"transcript": "I would like to call my wife"}) is None
 
 
 def test_exotel_dual_channel_recording_is_started_with_explicit_action(monkeypatch):

@@ -1014,8 +1014,6 @@ async def serve_google_call(
                                 # A cancelled or incomplete setup returns the
                                 # caller to the same assistant conversation.
                                 call_diag["translation_requested"] = False
-                                call_diag["call_handoff_source"] = None
-                                call_diag["translated_call_stage"] = None
                                 call_state["last_caller_transcript"] = ""
                                 continue
 
@@ -1079,6 +1077,8 @@ async def serve_google_call(
             "recording_consent", "live_session_opened", "turns_completed",
             "dtmf_events_received", "dtmf_terminators_received",
             "dtmf_digits_buffered", "dtmf_handoff",
+            "caller_name_capture_attempts", "caller_name_audio_ms",
+            "caller_name_field_present", "caller_name_candidate_accepted",
         )
         trace = {key: call_diag[key] for key in safe_fields if key in call_diag}
         print(json.dumps({"event": "ph2ai_call_trace", **trace}, separators=(",", ":")), flush=True)

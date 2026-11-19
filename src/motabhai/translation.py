@@ -67,6 +67,27 @@ def _clean_name(value) -> str | None:
     return value
 
 
+def _caller_name_from_fields(fields: dict) -> str | None:
+    """Accept the expected name field, common aliases, or a short ASR transcript."""
+    for key in ("name", "caller_name", "full_name"):
+        candidate = _clean_name(fields.get(key))
+        if candidate:
+            return candidate
+    transcript = fields.get("transcript") or fields.get("spoken_text")
+    if not isinstance(transcript, str):
+        return None
+    transcript = " ".join(transcript.split()).strip(" .,!?:;\"'")
+    transcript = re.sub(
+        r"^(?:my name is|this is|i am|i'm|call me|the name is)\s+",
+        "", transcript, flags=re.IGNORECASE,
+    )
+    if len(transcript.split()) > 4:
+        return None
+    if transcript.casefold() in {"yes", "no", "okay", "ok", "skip", "i don't know"}:
+        return None
+    return _clean_name(transcript)
+
+
 def _consent_decision(fields: dict) -> bool | None:
     """Return explicit yes/no; leave malformed or unclear model output undecided."""
     confirmed = fields.get("confirmed")
@@ -326,22 +347,38 @@ class TranslationCallManager:
                 try:
                     name_fields = await self._collect_spoken_fields(
                         websocket, caller_leg, client,
-                        "Return JSON with a single field name. Extract the caller's stated name only. "
-                        "If unclear, return an empty name.",
+                        "Return JSON with fields name and transcript. Extract the caller's stated name only; "
+                        "also transcribe the short utterance exactly in transcript. Do not translate or infer a name. "
+                        "If the caller says only their name, put it in name and transcript. If unclear, use empty strings.",
                     )
                 except (TimeoutError, ValueError, RuntimeError):
                     name_fields = {}
-                caller_name = _clean_name(name_fields.get("name"))
-                caller_audio_sample = name_fields.get("_audio_sample")
+                caller_name = _caller_name_from_fields(name_fields)
+                sample = name_fields.get("_audio_sample")
+                caller_audio_sample = caller_audio_sample or sample
+                call_diag["caller_name_capture_attempts"] = attempt + 1
+                call_diag["caller_name_field_present"] = any(
+                    isinstance(name_fields.get(key), str) and bool(name_fields.get(key).strip())
+                    for key in ("name", "caller_name", "full_name", "transcript", "spoken_text")
+                )
+                call_diag["caller_name_candidate_accepted"] = caller_name is not None
+                if isinstance(sample, bytes):
+                    call_diag["caller_name_audio_ms"] = max(
+                        call_diag.get("caller_name_audio_ms", 0), len(sample) // 32,
+                    )
                 if caller_name:
                     break
                 if attempt == 0:
-                    await self._say(caller_leg, client, "Sorry, I didn't catch that. Please say your name once more.")
+                    await self._say(
+                        caller_leg, client,
+                        "Sorry, I didn't catch that. Please say just your name once more.",
+                    )
             if not caller_name:
                 call_diag["translated_call_stage"] = "caller_name_not_captured"
                 await self._say(caller_leg, client,
                                 "I didn't catch your name. We can keep talking; you can ask me to place the call again later.")
                 return None
+        call_state["caller_name"] = caller_name
 
         call_diag["translated_call_stage"] = "collecting_recipient_number"
         pending_number = call_state.pop("pending_dial_number", None)
