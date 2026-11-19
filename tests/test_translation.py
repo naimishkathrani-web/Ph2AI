@@ -452,3 +452,64 @@ def test_exotel_connect_missing_or_invalid_sid_fails_safely(monkeypatch):
     assert diag.get("call_setup_error") == "missing_or_invalid_call_sid"
     assert len(manager._calls) == 0
 
+
+def test_unanswered_call_restores_test_flags_for_retry(monkeypatch):
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_CALLER_CONSENT_BYPASS_ONCE", "1")
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_RECIPIENT_KEYPAD_TEST_ONCE", "1")
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_TEST_DESTINATION_ONCE", "+919110829693")
+
+    manager = TranslationCallManager()
+    assert asyncio.run(manager._consume_caller_consent_bypass()) is True
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is True
+    assert asyncio.run(manager._consume_test_destination()) == "+919110829693"
+
+    # All consumed initially
+    assert asyncio.run(manager._consume_caller_consent_bypass()) is False
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is False
+    assert asyncio.run(manager._consume_test_destination()) is None
+
+    # Simulate call finish when recipient never answered/consented
+    call = SimpleNamespace(
+        recipient_consented=asyncio.Event(),
+        cleanup_lock=asyncio.Lock(),
+        closed=asyncio.Event(),
+        ready=asyncio.Event(),
+        caller_leg=SimpleNamespace(close=asyncio.sleep),
+        recipient_leg=None,
+        call_sid="",
+        call_id="call-test",
+    )
+    asyncio.run(manager._restore_test_flags_if_not_connected(call))
+
+    # All test flags should be restored!
+    assert asyncio.run(manager._consume_caller_consent_bypass()) is True
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is True
+    assert asyncio.run(manager._consume_test_destination()) == "+919110829693"
+
+
+def test_spoken_consent_accepts_dtmf_keypad_input():
+    class MockWebSocket:
+        def __init__(self, digit):
+            self.digit = digit
+            self.delivered = False
+
+        async def receive_json(self):
+            if not self.delivered:
+                self.delivered = True
+                return {"event": "dtmf", "dtmf": {"digit": self.digit}}
+            return {"event": "stop"}
+
+    class MockLeg:
+        sample_rate = 8000
+
+    ws = MockWebSocket("1")
+    res = asyncio.run(TranslationCallManager._collect_spoken_fields(ws, MockLeg(), None, "instruction"))
+    assert res.get("confirmed") is True
+    assert res.get("consent") is True
+
+    ws2 = MockWebSocket("2")
+    res2 = asyncio.run(TranslationCallManager._collect_spoken_fields(ws2, MockLeg(), None, "instruction"))
+    assert res2.get("confirmed") is False
+    assert res2.get("consent") is False
+
+

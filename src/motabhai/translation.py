@@ -489,6 +489,8 @@ class TranslationCallManager:
             try:
                 _require_destination(destination, config)
             except RuntimeError:
+                async with self._test_destination_lock:
+                    self._test_destination_consumed = False
                 call_diag["translated_call_stage"] = "test_destination_not_allowed"
                 await self._say(caller_leg, client, "The configured test destination isn't available for this demo.")
                 return None
@@ -532,6 +534,10 @@ class TranslationCallManager:
                 call_diag=call_diag,
             )
         except RuntimeError:
+            async with self._caller_consent_bypass_lock:
+                self._caller_consent_bypass_consumed = False
+            async with self._test_destination_lock:
+                self._test_destination_consumed = False
             call_diag["translated_call_stage"] = "exotel_dial_failed"
             await self._say(caller_leg, client, "I couldn't start that call. We can continue with assistance.")
             return None
@@ -816,8 +822,8 @@ class TranslationCallManager:
         return value
 
     @staticmethod
-    async def _capture_spoken_audio(websocket, leg) -> bytes:
-        """Capture one short utterance in memory, ending after speech and silence."""
+    async def _capture_spoken_audio(websocket, leg) -> bytes | str:
+        """Capture one short utterance in memory, ending after speech and silence, or return DTMF digit."""
         from motabhai.server import ProtocolError
 
         resampler = Resampler(leg.sample_rate, 16000)
@@ -833,6 +839,12 @@ class TranslationCallManager:
                     raise ProtocolError("Invalid Exotel event")
                 if event.get("event") == "stop":
                     raise WebSocketDisconnect(code=1000)
+                if event.get("event") == "dtmf":
+                    data = event.get("dtmf")
+                    digit = data.get("digit", data.get("digits")) if isinstance(data, dict) else None
+                    if isinstance(digit, str) and digit.strip():
+                        return digit.strip()
+                    continue
                 if event.get("event") != "media":
                     continue
                 pending.extend(resampler.convert(leg.media(event)))
@@ -842,7 +854,7 @@ class TranslationCallManager:
                     samples = array.array("h")
                     samples.frombytes(frame)
                     rms = math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples)))
-                    if rms >= 380:
+                    if rms >= 260:
                         active = True
                         silent_frames = 0
                     elif active:
@@ -855,11 +867,18 @@ class TranslationCallManager:
     @staticmethod
     async def _collect_spoken_fields(websocket, leg, client, instruction: str) -> dict:
         try:
-            audio = await TranslationCallManager._capture_spoken_audio(websocket, leg)
+            audio_or_dtmf = await TranslationCallManager._capture_spoken_audio(websocket, leg)
         except TimeoutError:
             return {}
-        if not audio:
+        if isinstance(audio_or_dtmf, str):
+            if audio_or_dtmf == "1":
+                return {"confirmed": True, "answer": "yes", "consent": True}
+            if audio_or_dtmf == "2":
+                return {"confirmed": False, "answer": "no", "consent": False}
+            return {"answer": audio_or_dtmf}
+        if not audio_or_dtmf:
             return {}
+        audio = audio_or_dtmf
         from google.genai import types
 
         response = await client.aio.models.generate_content(
@@ -1204,6 +1223,8 @@ class TranslationCallManager:
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
                 language_sample = await self._capture_spoken_audio(websocket, leg)
+                if not isinstance(language_sample, bytes):
+                    language_sample = b""
                 recipient_profile = await self._detect_speaker_profile(client, language_sample)
                 recipient_language = recipient_profile.get("language")
                 if not recipient_language:
@@ -1425,12 +1446,23 @@ class TranslationCallManager:
         pcm, rate = await _google_speech(client, text)
         await leg.send_audio(Resampler(rate, leg.sample_rate).convert(pcm))
 
+    async def _restore_test_flags_if_not_connected(self, call: TranslationCall) -> None:
+        """If the recipient never answered and consented, re-arm the test flags for retry."""
+        if not call.recipient_consented.is_set():
+            async with self._caller_consent_bypass_lock:
+                self._caller_consent_bypass_consumed = False
+            async with self._recipient_keypad_test_lock:
+                self._recipient_keypad_test_consumed = False
+            async with self._test_destination_lock:
+                self._test_destination_consumed = False
+
     async def _finish(self, call: TranslationCall, *, reason: str):
         async with call.cleanup_lock:
             if call.closed.is_set():
                 return
             call.closed.set()
             call.ready.set()
+            await self._restore_test_flags_if_not_connected(call)
             legs = [call.caller_leg]
             if call.recipient_leg:
                 legs.append(call.recipient_leg)
