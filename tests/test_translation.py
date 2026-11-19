@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 
 import pytest
 
@@ -77,6 +78,43 @@ def test_translation_requires_global_processing_acknowledgement(monkeypatch):
     _enable_test_config(monkeypatch)
     monkeypatch.delenv("MOTABHAI_TRANSLATION_GLOBAL_PROCESSING_ACK")
     assert TranslationCallManager().is_ready() is False
+
+
+def test_exotel_dual_channel_recording_is_started_with_explicit_action(monkeypatch):
+    observed = {}
+
+    class Response:
+        def raise_for_status(self):
+            observed["status_checked"] = True
+
+    class Client:
+        def __init__(self, **kwargs):
+            observed["timeout"] = kwargs.get("timeout")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return None
+
+        async def post(self, url, *, data, auth):
+            observed.update(url=url, data=data, auth=auth)
+            return Response()
+
+    manager = TranslationCallManager()
+    config = {
+        "host": "api.exotel.com", "account": "account-test",
+        "api_key": "api-key-test", "api_token": "api-token-test",
+    }
+    monkeypatch.setattr(manager, "_config", lambda: config)
+    monkeypatch.setattr("motabhai.translation.httpx.AsyncClient", Client)
+
+    asyncio.run(manager._start_exotel_recording(SimpleNamespace(call_sid="callSid12345678")))
+
+    assert observed["url"].endswith("/Calls/callSid12345678/recording.json")
+    assert observed["data"] == {"Action": "START", "RecordingChannels": "dual"}
+    assert observed["auth"] == ("api-key-test", "api-token-test")
+    assert observed["status_checked"] is True
 
 
 def test_cloud_run_translation_requires_explicit_single_instance_mode(monkeypatch):

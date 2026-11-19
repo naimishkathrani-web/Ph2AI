@@ -132,6 +132,7 @@ class TranslationCall:
     closed: asyncio.Event = field(default_factory=asyncio.Event)
     recipient_answered: asyncio.Event = field(default_factory=asyncio.Event)
     recipient_consented: asyncio.Event = field(default_factory=asyncio.Event)
+    recording_start_failed: asyncio.Event = field(default_factory=asyncio.Event)
     recipient_leg: ExotelLeg | None = None
     last_voice_at: dict[str, float] = field(default_factory=dict)
     cleanup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -715,6 +716,21 @@ class TranslationCallManager:
         call.call_sid = sid
         return call_id
 
+    async def _start_exotel_recording(self, call: TranslationCall) -> None:
+        """Start Exotel recording only after both participants have consented."""
+        config = self._config()
+        url = (
+            f"https://{config['host']}/v1/Accounts/{quote(config['account'], safe='')}"
+            f"/Calls/{quote(call.call_sid, safe='')}/recording.json"
+        )
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.post(
+                url,
+                data={"Action": "START", "RecordingChannels": "dual"},
+                auth=(config["api_key"], config["api_token"]),
+            )
+        response.raise_for_status()
+
     async def serve_recipient(self, websocket: WebSocket, call_id: str) -> None:
         call = self._calls.get(call_id)
         if call is None or call.closed.is_set():
@@ -757,6 +773,17 @@ class TranslationCallManager:
                 if consent.get("consent") is not True:
                     await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
                     return
+                try:
+                    await self._start_exotel_recording(call)
+                except Exception:
+                    call.recording_start_failed.set()
+                    call.diagnostics["recording_start_failed"] = True
+                    await self._say(
+                        leg, client,
+                        "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
+                    )
+                    return
+                call.diagnostics["recording_started_after_consent"] = True
                 call.recipient_consented.set()
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
@@ -797,6 +824,12 @@ class TranslationCallManager:
             answer_notice_spoken = False
             consent_notice_spoken = False
             while not call.ready.is_set() and not call.closed.is_set():
+                if call.recording_start_failed.is_set():
+                    await self._say(
+                        call.caller_leg, client,
+                        "I could not start the Exotel recording, so I did not connect the translated call.",
+                    )
+                    return
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     await self._say(call.caller_leg, client,
