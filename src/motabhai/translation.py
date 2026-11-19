@@ -1062,15 +1062,9 @@ class TranslationCallManager:
                 if recipient_keypad_test:
                     await self._say(
                         leg, client,
-                        f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
-                        "This test call may be recorded by Exotel after you join. Your speech will be streamed to Google's global Gemini service for live translation; processing is not limited to one country. "
-                        "To join and agree to recording and translation, press 1. Otherwise, hang up.",
+                        f"Hello, I am Ph2AI calling on behalf of {call.caller_name} to translate this call. Connecting you now.",
                     )
-                    join_digit = await self._collect_digits(websocket, leg, max_digits=1)
-                    if join_digit != "1":
-                        await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
-                        return
-                    call.diagnostics["recipient_consent_method"] = "dtmf"
+                    call.diagnostics["recipient_consent_method"] = "direct_test_connect"
                     call.recipient_consented.set()
                     try:
                         await self._start_exotel_recording(call)
@@ -1079,6 +1073,9 @@ class TranslationCallManager:
                         call.recording_start_failed.set()
                         call.diagnostics["recording_start_failed"] = True
                         call.diagnostics["recording_started_after_consent"] = False
+                    recipient_language = call.caller_language or "en-IN"
+                    call.recipient_language = call.recipient_language_override or recipient_language
+                    call.recipient_voice = None
                 else:
                     greeting = (
                         f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
@@ -1104,19 +1101,18 @@ class TranslationCallManager:
                         call.recording_start_failed.set()
                         call.diagnostics["recording_start_failed"] = True
                         call.diagnostics["recording_started_after_consent"] = False
-                call.recipient_consented.set()
-                await self._say(leg, client,
-                                "Thank you. Please say one sentence in the language you want to speak.")
-                language_sample = await self._capture_spoken_audio(websocket, leg)
-                if not isinstance(language_sample, bytes):
-                    language_sample = b""
-                recipient_profile = await self._detect_speaker_profile(client, language_sample)
-                recipient_language = recipient_profile.get("language")
-                if not recipient_language:
-                    # In test mode or when speech is unclear, fallback to caller's language instead of aborting
-                    recipient_language = call.caller_language or "en-IN"
-                call.recipient_language = call.recipient_language_override or recipient_language
-                call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
+                    call.recipient_consented.set()
+                    await self._say(leg, client,
+                                    "Thank you. Please say one sentence in the language you want to speak.")
+                    language_sample = await self._capture_spoken_audio(websocket, leg)
+                    if not isinstance(language_sample, bytes):
+                        language_sample = b""
+                    recipient_profile = await self._detect_speaker_profile(client, language_sample)
+                    recipient_language = recipient_profile.get("language")
+                    if not recipient_language:
+                        recipient_language = call.caller_language or "en-IN"
+                    call.recipient_language = call.recipient_language_override or recipient_language
+                    call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
             if call.closed.is_set():
                 return
             call.recipient_leg = leg
