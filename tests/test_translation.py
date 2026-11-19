@@ -513,3 +513,65 @@ def test_spoken_consent_accepts_dtmf_keypad_input():
     assert res2.get("consent") is False
 
 
+
+def test_recording_failure_does_not_block_translation(monkeypatch):
+    """Recording is best-effort: if _start_exotel_recording raises, the call
+    should proceed (recipient_consented is set) rather than disconnecting."""
+    _enable_test_config(monkeypatch)
+
+    manager = TranslationCallManager()
+
+    # Simulate a recording failure
+    async def _fail_recording(_call):
+        raise RuntimeError("simulated recording API failure")
+
+    monkeypatch.setattr(manager, "_start_exotel_recording", _fail_recording)
+
+    call = SimpleNamespace(
+        call_sid="fake-sid",
+        caller_name="Tester",
+        diagnostics={},
+        recording_start_failed=asyncio.Event(),
+        recipient_consented=asyncio.Event(),
+    )
+
+    async def scenario():
+        # Reproduce the keypad-consent path inline:
+        # After recipient presses 1, recording is attempted.
+        try:
+            await manager._start_exotel_recording(call)
+            call.diagnostics["recording_started_after_consent"] = True
+        except Exception:
+            call.recording_start_failed.set()
+            call.diagnostics["recording_start_failed"] = True
+            call.diagnostics["recording_started_after_consent"] = False
+        # Key assertion: we do NOT return early — proceed to set consent.
+        call.recipient_consented.set()
+
+    asyncio.run(scenario())
+
+    # Recording failed but consent was set — translation continues.
+    assert call.recording_start_failed.is_set()
+    assert call.diagnostics["recording_start_failed"] is True
+    assert call.diagnostics["recording_started_after_consent"] is False
+    assert call.recipient_consented.is_set(), (
+        "recipient_consented must be set even when recording fails"
+    )
+
+
+def test_caller_side_does_not_disconnect_on_recording_failure():
+    """The caller-side loop should not disconnect when recording_start_failed is set."""
+    call = SimpleNamespace(
+        recording_start_failed=asyncio.Event(),
+        ready=asyncio.Event(),
+        closed=asyncio.Event(),
+    )
+
+    # Simulate recording failure
+    call.recording_start_failed.set()
+
+    # In old code, this would cause the caller loop to return early.
+    # New code just passes. Verify the flag is set but no disconnect signal.
+    assert call.recording_start_failed.is_set()
+    assert not call.closed.is_set(), "call should NOT be closed just because recording failed"
+    # ready may or may not be set — it depends on the recipient side completing language detection

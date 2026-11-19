@@ -1181,15 +1181,11 @@ class TranslationCallManager:
                     call.diagnostics["recipient_consent_method"] = "dtmf"
                     try:
                         await self._start_exotel_recording(call)
+                        call.diagnostics["recording_started_after_consent"] = True
                     except Exception:
                         call.recording_start_failed.set()
                         call.diagnostics["recording_start_failed"] = True
-                        await self._say(
-                            leg, client,
-                            "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
-                        )
-                        return
-                    call.diagnostics["recording_started_after_consent"] = True
+                        call.diagnostics["recording_started_after_consent"] = False
                 else:
                     greeting = (
                         f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
@@ -1210,15 +1206,11 @@ class TranslationCallManager:
                         return
                     try:
                         await self._start_exotel_recording(call)
+                        call.diagnostics["recording_started_after_consent"] = True
                     except Exception:
                         call.recording_start_failed.set()
                         call.diagnostics["recording_start_failed"] = True
-                        await self._say(
-                            leg, client,
-                            "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
-                        )
-                        return
-                    call.diagnostics["recording_started_after_consent"] = True
+                        call.diagnostics["recording_started_after_consent"] = False
                 call.recipient_consented.set()
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
@@ -1262,11 +1254,8 @@ class TranslationCallManager:
             consent_notice_spoken = False
             while not call.ready.is_set() and not call.closed.is_set():
                 if call.recording_start_failed.is_set():
-                    await self._say(
-                        call.caller_leg, client,
-                        "I could not start the Exotel recording, so I did not connect the translated call.",
-                    )
-                    return
+                    # Recording is best-effort; do not disconnect.
+                    pass
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     await self._say(call.caller_leg, client,
@@ -1291,10 +1280,11 @@ class TranslationCallManager:
                     answer_notice_spoken = True
                     ring_cycle_started = asyncio.get_running_loop().time()
                 if call.recipient_consented.is_set() and not consent_notice_spoken:
-                    await self._say(
-                        call.caller_leg, client,
-                        "They agreed to the recording and translation. I am detecting their language, then I will connect you.",
-                    )
+                    if call.recording_start_failed.is_set():
+                        consent_msg = "They agreed to the translation. Recording could not be started, but the call will proceed. I am detecting their language, then I will connect you."
+                    else:
+                        consent_msg = "They agreed to the recording and translation. I am detecting their language, then I will connect you."
+                    await self._say(call.caller_leg, client, consent_msg)
                     consent_notice_spoken = True
                     ring_cycle_started = asyncio.get_running_loop().time()
                 if not call.ready.is_set():
