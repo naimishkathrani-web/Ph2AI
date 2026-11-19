@@ -725,17 +725,17 @@ class TranslationCallManager:
                     leg.start(event)
                 greeting = (
                     f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
-                    "I can help translate your conversation. Your speech will be processed by Google's "
-                    "global Gemini service and this call will not be recorded by Ph2AI. "
+                    "I can help translate your conversation. Exotel records this Ph2AI demonstration call. "
+                    "Your speech will be processed by Google's global Gemini service, and processing is not limited to one country. "
                     "I will use a brief sample to detect your language and choose a matching translated voice. "
-                    "If you agree, please say yes. After you tell me your language, I will connect you with "
+                    "If you agree to recording and translation, please say yes. After you tell me your language, I will connect you with "
                     f"{call.caller_name}. Otherwise, you can hang up."
                 )
                 await self._say(leg, client, greeting)
                 consent = await self._collect_spoken_fields(
                     websocket, leg, client,
-                    "Return JSON with consent true only if the person clearly says yes to the disclosed "
-                    "AI translation. Return false for no, uncertainty, or silence.",
+                    "Return JSON with consent true only if the person clearly agrees to Exotel recording "
+                    "and the disclosed global AI translation. Return false for no, uncertainty, or silence.",
                 )
                 if consent.get("consent") is not True:
                     await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
