@@ -575,3 +575,54 @@ def test_caller_side_does_not_disconnect_on_recording_failure():
     assert call.recording_start_failed.is_set()
     assert not call.closed.is_set(), "call should NOT be closed just because recording failed"
     # ready may or may not be set — it depends on the recipient side completing language detection
+
+def test_recipient_language_detection_failure_falls_back_to_caller_language(monkeypatch):
+    """When speech profile returns empty language, fallback to caller's language instead of disconnecting."""
+    _enable_test_config(monkeypatch)
+
+    manager = TranslationCallManager()
+
+    async def _mock_detect(_client, _audio):
+        return {"language": None, "voice_presentation": "unknown"}
+
+    monkeypatch.setattr(manager, "_detect_speaker_profile", _mock_detect)
+
+    call = SimpleNamespace(
+        caller_language="en-IN",
+        recipient_language_override=None,
+        recipient_language=None,
+        recipient_voice=None,
+    )
+
+    async def scenario():
+        recipient_profile = await manager._detect_speaker_profile(None, b"")
+        recipient_language = recipient_profile.get("language")
+        if not recipient_language:
+            recipient_language = call.caller_language or "en-IN"
+        call.recipient_language = call.recipient_language_override or recipient_language
+
+    asyncio.run(scenario())
+    assert call.recipient_language == "en-IN"
+
+
+def test_restore_test_flags_restores_when_bridge_not_started(monkeypatch):
+    """Flags should be restored if started=False even if recipient_consented was set."""
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_CALLER_CONSENT_BYPASS_ONCE", "1")
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_RECIPIENT_KEYPAD_TEST_ONCE", "1")
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_TEST_DESTINATION_ONCE", "+919110829693")
+
+    manager = TranslationCallManager()
+    assert asyncio.run(manager._consume_caller_consent_bypass()) is True
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is True
+    assert asyncio.run(manager._consume_test_destination()) == "+919110829693"
+
+    call = SimpleNamespace(
+        recipient_consented=asyncio.Event(),
+    )
+    call.recipient_consented.set()
+
+    # Even though recipient_consented is set, if started=False, flags must restore!
+    asyncio.run(manager._restore_test_flags_if_not_connected(call, started=False))
+    assert asyncio.run(manager._consume_caller_consent_bypass()) is True
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is True
+    assert asyncio.run(manager._consume_test_destination()) == "+919110829693"

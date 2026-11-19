@@ -1220,9 +1220,8 @@ class TranslationCallManager:
                 recipient_profile = await self._detect_speaker_profile(client, language_sample)
                 recipient_language = recipient_profile.get("language")
                 if not recipient_language:
-                    await self._say(leg, client,
-                                    "I couldn't detect your language, so I won't connect the call.")
-                    return
+                    # In test mode or when speech is unclear, fallback to caller's language instead of aborting
+                    recipient_language = call.caller_language or "en-IN"
                 call.recipient_language = call.recipient_language_override or recipient_language
                 call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
             if call.closed.is_set():
@@ -1239,7 +1238,7 @@ class TranslationCallManager:
             await leg.close()
             with contextlib.suppress(Exception):
                 await client.aio.aclose()
-            await self._finish(call, reason="recipient_end" if started else "recipient_declined")
+            await self._finish(call, reason="recipient_end" if started else "recipient_declined", started=started)
 
     async def serve_caller(self, call_id: str, client) -> None:
         call = self._calls.get(call_id)
@@ -1305,7 +1304,7 @@ class TranslationCallManager:
         except Exception:
             call.diagnostics["translation_errors"] += 1
         finally:
-            await self._finish(call, reason="caller_end")
+            await self._finish(call, reason="caller_end", started=call.ready.is_set())
 
     @staticmethod
     async def _send_ringback_frame(leg, elapsed: float):
@@ -1436,9 +1435,9 @@ class TranslationCallManager:
         pcm, rate = await _google_speech(client, text)
         await leg.send_audio(Resampler(rate, leg.sample_rate).convert(pcm))
 
-    async def _restore_test_flags_if_not_connected(self, call: TranslationCall) -> None:
-        """If the recipient never answered and consented, re-arm the test flags for retry."""
-        if not call.recipient_consented.is_set():
+    async def _restore_test_flags_if_not_connected(self, call: TranslationCall, started: bool = False) -> None:
+        """If the translated call bridge never fully started, re-arm the test flags for retry."""
+        if not started:
             async with self._caller_consent_bypass_lock:
                 self._caller_consent_bypass_consumed = False
             async with self._recipient_keypad_test_lock:
@@ -1446,13 +1445,25 @@ class TranslationCallManager:
             async with self._test_destination_lock:
                 self._test_destination_consumed = False
 
-    async def _finish(self, call: TranslationCall, *, reason: str):
+    async def _finish(self, call: TranslationCall, *, reason: str, started: bool = False):
         async with call.cleanup_lock:
             if call.closed.is_set():
                 return
             call.closed.set()
             call.ready.set()
-            await self._restore_test_flags_if_not_connected(call)
+            await self._restore_test_flags_if_not_connected(call, started=started)
+            safe_summary = {
+                "event": "translated_call_summary",
+                "reason": reason,
+                "started": started,
+                "recipient_answered": call.recipient_answered.is_set(),
+                "recipient_consented": call.recipient_consented.is_set(),
+                "recording_start_failed": call.recording_start_failed.is_set(),
+                "errors": call.diagnostics.get("translation_errors", 0),
+                "chunks_a_to_b": call.diagnostics.get("audio_chunks_a_to_b", 0),
+                "chunks_b_to_a": call.diagnostics.get("audio_chunks_b_to_a", 0),
+            }
+            print(json.dumps(safe_summary, separators=(",", ":")), flush=True)
             legs = [call.caller_leg]
             if call.recipient_leg:
                 legs.append(call.recipient_leg)
