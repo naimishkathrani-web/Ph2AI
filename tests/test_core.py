@@ -68,6 +68,7 @@ def test_live_voice_prompt_skips_setup_and_question_repetition():
 def test_live_call_request_handoff_catches_assistance_and_direct_dial_requests():
     assert TranslationCallManager.is_call_request("Can you help me dial any number?")
     assert TranslationCallManager.is_call_request("Help me connect with my wife")
+    assert TranslationCallManager.is_call_request("My wife's number is 919110829693")
     assert TranslationCallManager.is_call_request("I want to call someone for translation")
     assert not TranslationCallManager.is_call_request("Can you search for jobs available today?")
 

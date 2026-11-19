@@ -335,6 +335,8 @@ async def _serve_live_conversation(
 
         async def send_caller_audio():
             nonlocal input_resampler
+            dtmf_number = ""
+            last_dtmf_at = 0.0
             try:
                 while True:
                     event = await websocket.receive_json()
@@ -359,11 +361,29 @@ async def _serve_live_conversation(
                                 ),
                             )
                     elif kind == "dtmf":
+                        call_diag["dtmf_events_received"] = call_diag.get("dtmf_events_received", 0) + 1
                         data = event.get("dtmf")
                         digit = data.get("digit", data.get("digits")) if isinstance(data, dict) else None
-                        if digit == "9" and translation_manager and translation_manager.is_ready():
-                            call_diag["translation_requested"] = True
-                            return
+                        if not isinstance(digit, str):
+                            continue
+                        digit = digit.strip()
+                        now = asyncio.get_running_loop().time()
+                        if now - last_dtmf_at > 5:
+                            dtmf_number = ""
+                        last_dtmf_at = now
+                        if digit == "*":
+                            dtmf_number = ""
+                        elif digit == "#":
+                            if len(dtmf_number) in {10, 11, 12} and translation_manager and translation_manager.is_ready():
+                                call_state["pending_dial_number"] = dtmf_number
+                                call_diag["translation_requested"] = True
+                                call_diag["call_handoff_source"] = "dtmf_number"
+                                with contextlib.suppress(Exception):
+                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                                return
+                            dtmf_number = ""
+                        elif digit.isdigit() and len(digit) <= 15:
+                            dtmf_number = (dtmf_number + digit)[-15:]
                     elif kind == "stop":
                         call_diag["close_reason"] = "provider_stop"
                         return
@@ -534,6 +554,7 @@ async def serve_google_call(
         "rate_limited_turns": 0, "backoff_turns": 0,
         "last_batch_segments": 0,
         "input_transcription_updates": 0,
+        "dtmf_events_received": 0,
         "call_handoff_source": None,
         "translated_call_stage": None,
         "translation_requested": False,

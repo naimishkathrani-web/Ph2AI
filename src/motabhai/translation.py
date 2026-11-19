@@ -161,6 +161,10 @@ class TranslationCallManager:
             r"\b(help|want|need|could you|can you)\b.{0,50}\b(call|dial|phone|ring|connect)\b",
             r"\b(call|dial|phone|ring)\b.{0,50}\b(any number|a number|this number|that number|"
             r"third party|someone|anyone)\b",
+            r"\b(wife|husband|mother|mom|father|dad|friend|biwi|patni|bayko)\b"
+            r".{0,100}\b(number|mobile|phone)\b",
+            r"\b(number|mobile|phone)\b.{0,100}\b"
+            r"(wife|husband|mother|mom|father|dad|friend|biwi|patni|bayko)\b",
             r"\b(call|dial|phone|ring)\b.{0,100}\b(wife|husband|mother|mom|father|dad|"
             r"friend|person|number|someone|with|translate|translation)\b",
             r"\b(wife|husband|mother|mom|father|dad|friend)\b.{0,80}\b(call|dial|phone)\b",
@@ -196,13 +200,17 @@ class TranslationCallManager:
             return None
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "collecting_number"
-        await self._say(
-            caller_leg, client,
-            "Okay, I can help with that. Key in a ten-digit Indian mobile number, or a landline with its city code, "
-            "then press pound. You can key in 91 before the number. Or say India and then the full number; "
-            "you can mention their language too. You do not need to say plus.",
-        )
-        fields = await self._collect_phone_input(websocket, caller_leg, client)
+        pending_number = call_state.pop("pending_dial_number", None)
+        if pending_number:
+            fields = {"phone_number": pending_number}
+        else:
+            await self._say(
+                caller_leg, client,
+                "Okay, I can help with that. Key in a ten-digit Indian mobile number, or a landline with its city code, "
+                "then press pound. You can key in 91 before the number. Or say India and then the full number; "
+                "you can mention their language too. You do not need to say plus.",
+            )
+            fields = await self._collect_phone_input(websocket, caller_leg, client)
         recipient_name = _clean_name(fields.get("recipient_name"))
         raw_number = fields.get("phone_number")
         destination = _normalize_spoken_number(raw_number)
