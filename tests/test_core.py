@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from pathlib import Path
 import pytest
 from types import SimpleNamespace
 from fastapi.testclient import TestClient
@@ -50,6 +51,10 @@ def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
     assert rate == 8000
     assert len(pcm) > 0 and len(pcm) % 2 == 0
     assert 5 <= len(pcm) / (rate * 2) <= 20
+    script = Path("src/motabhai/phone_greeting.txt").read_text(encoding="utf-8").casefold()
+    assert "exotel records this call" in script
+    assert "press 1 to consent" in script
+    assert "google processes the audio in the united states" in script
 
 
 def test_post_consent_prompt_is_packaged_telephone_audio():
@@ -77,8 +82,10 @@ def test_translation_phone_and_language_normalization():
     assert _normalize_spoken_number("919110829693") == "+919110829693"
     assert _normalize_spoken_number("7016899689") == "+917016899689"
     assert _normalize_spoken_number("India 7016899689") == "+917016899689"
+    assert _normalize_spoken_number("0917016899689") == "+917016899689"
     assert _normalize_spoken_number("02212345678") == "+912212345678"
     assert _normalize_spoken_number("912212345678") == "+912212345678"
+    assert _normalize_spoken_number("0912212345678") == "+912212345678"
     assert _normalize_spoken_number("0014155550123") == "+14155550123"
     assert _language_tag("Hindi") == "hi-IN"
     assert _language_tag("fr-FR") == "fr-FR"

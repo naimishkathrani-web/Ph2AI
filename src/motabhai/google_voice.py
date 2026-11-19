@@ -559,6 +559,8 @@ async def serve_google_call(
         "translated_call_stage": None,
         "translation_requested": False,
         "translated_call_started": False,
+        "recording_notice_played": False,
+        "recording_consent": False,
     })
     utterances: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=8)
     speaking = asyncio.Event()
@@ -619,6 +621,7 @@ async def serve_google_call(
             call_diag["audio_bytes_sent"] = leg.sent_bytes
         call_diag["greeting_audio_ms"] = int((loop.time() - audio_started) * 1000)
         call_diag["greeting_source"] = "recording"
+        call_diag["recording_notice_played"] = True
 
     async def play_post_consent_prompt():
         pcm, source_rate = _post_consent_prompt_audio()
@@ -919,6 +922,7 @@ async def serve_google_call(
                     call_diag["close_reason"] = "audio_consent_declined_or_hangup"
                     return
                 call_diag["audio_processing_consent"] = True
+                call_diag["recording_consent"] = True
                 await play_post_consent_prompt()
                 profile = await profile_store.load(caller_phone) if profile_store else None
                 if profile:
@@ -939,34 +943,60 @@ async def serve_google_call(
                     call_diag["returning_profile"] = False
                     call_diag["onboarding_complete"] = True
                 if os.getenv("MOTABHAI_LIVE_VOICE_ENABLED", "1").strip() != "0":
-                    try:
-                        await _serve_live_conversation(
-                            websocket, client, leg, call_state, profile_store,
-                            caller_phone, call_diag, translation_manager,
-                        )
-                    except WebSocketDisconnect:
-                        raise
-                    except Exception as exc:
-                        # If setup fails before any caller audio is consumed,
-                        # continue on the existing turn-based path for this call.
-                        if call_diag["media_events_received"]:
-                            raise
-                        call_diag["live_fallback"] = type(exc).__name__[:48]
-                    else:
-                        if call_diag["translation_requested"] and translation_manager:
-                            call_id = await translation_manager.collect_and_start(
-                                websocket, leg,
-                                caller_phone=caller_phone,
-                                caller_language=call_state.get("preferred_language") or "en-IN",
-                                client=client,
-                                call_diag=call_diag,
-                                call_state=call_state,
+                    live_failed = False
+                    while True:
+                        try:
+                            await _serve_live_conversation(
+                                websocket, client, leg, call_state, profile_store,
+                                caller_phone, call_diag, translation_manager,
                             )
+                        except WebSocketDisconnect:
+                            raise
+                        except Exception as exc:
+                            # If setup fails before caller audio is consumed,
+                            # continue on the existing turn-based path.
+                            if call_diag["media_events_received"]:
+                                raise
+                            call_diag["live_fallback"] = type(exc).__name__[:48]
+                            live_failed = True
+                            break
+
+                        if call_diag["translation_requested"] and translation_manager:
+                            try:
+                                call_id = await translation_manager.collect_and_start(
+                                    websocket, leg,
+                                    caller_phone=caller_phone,
+                                    caller_language=call_state.get("preferred_language") or "en-IN",
+                                    client=client,
+                                    call_diag=call_diag,
+                                    call_state=call_state,
+                                )
+                            except WebSocketDisconnect:
+                                raise
+                            except Exception as exc:
+                                call_diag["call_setup_error"] = type(exc).__name__[:48]
+                                with contextlib.suppress(Exception):
+                                    await play_text(
+                                        "I couldn't finish setting up that call. We can keep talking.",
+                                        call_language, turn_epoch, wait_for_idle=True,
+                                    )
+                                call_id = None
                             if call_id:
                                 await translation_manager.serve_caller(call_id, client)
-                        if call_diag["close_reason"] is None:
-                            call_diag["close_reason"] = "provider_stop"
-                        return
+                                return
+                            if call_diag["close_reason"] is None:
+                                # A cancelled or incomplete setup returns the
+                                # caller to the same assistant conversation.
+                                call_diag["translation_requested"] = False
+                                call_diag["call_handoff_source"] = None
+                                call_diag["translated_call_stage"] = None
+                                call_state["last_caller_transcript"] = ""
+                                continue
+
+                        if not live_failed:
+                            if call_diag["close_reason"] is None:
+                                call_diag["close_reason"] = "provider_stop"
+                            return
                 processor_task = asyncio.create_task(process_turns(), name="gemini-turn-processor")
                 reader_task = asyncio.create_task(receive_audio(), name="exotel-audio-reader")
                 greeting_done.set()

@@ -73,6 +73,8 @@ def _normalize_spoken_number(value) -> str | None:
     digits = "".join(str(unicodedata.digit(char)) for char in value if char.isdigit())
     if digits.startswith("00"):
         digits = digits[2:]
+    if len(digits) == 13 and digits.startswith("091"):
+        digits = digits[1:]
     # Exotel keypad entry has no plus key. Accept India-local mobile numbers,
     # 0-prefixed STD landlines, and 91-prefixed national numbers.
     if len(digits) == 11 and digits.startswith("0"):
@@ -199,39 +201,65 @@ class TranslationCallManager:
             )
             return None
         call_diag["translation_ready"] = True
-        call_diag["translated_call_stage"] = "collecting_number"
-        prefilled = {}
-        recent_transcript = call_state.get("last_caller_transcript", "")
-        if recent_transcript and call_diag.get("call_handoff_source") in {
-            "interim_transcription", "final_transcription",
-        }:
-            call_diag["call_details_extraction_attempted"] = True
-            try:
-                prefilled = await self._extract_text_call_details(client, recent_transcript)
-            except Exception as exc:
-                call_diag["call_details_extraction_error"] = type(exc).__name__[:48]
-                prefilled = {}
+        caller_name = _clean_name(call_state.get("caller_name"))
+        caller_audio_sample = None
+        if not caller_name:
+            call_diag["translated_call_stage"] = "collecting_caller_name"
+            await self._say(
+                caller_leg, client,
+                "First, what name should I use when I introduce you?",
+            )
+            for attempt in range(2):
+                try:
+                    name_fields = await self._collect_spoken_fields(
+                        websocket, caller_leg, client,
+                        "Return JSON with a single field name. Extract the caller's stated name only. "
+                        "If unclear, return an empty name.",
+                    )
+                except (TimeoutError, ValueError, RuntimeError):
+                    name_fields = {}
+                caller_name = _clean_name(name_fields.get("name"))
+                caller_audio_sample = name_fields.get("_audio_sample")
+                if caller_name:
+                    break
+                if attempt == 0:
+                    await self._say(caller_leg, client, "Sorry, I didn't catch that. Please say your name once more.")
+            if not caller_name:
+                call_diag["translated_call_stage"] = "caller_name_not_captured"
+                await self._say(caller_leg, client,
+                                "I didn't catch your name. We can keep talking; you can ask me to place the call again later.")
+                return None
+
+        call_diag["translated_call_stage"] = "collecting_recipient_number"
         pending_number = call_state.pop("pending_dial_number", None)
         if pending_number:
-            fields = {**prefilled, "phone_number": pending_number}
-        elif _normalize_spoken_number(prefilled.get("phone_number")):
-            fields = prefilled
+            fields = {"phone_number": pending_number}
+            await self._say(caller_leg, client,
+                            "I have the number. Please tell me their name and language, if you know it.")
+            extra = await self._collect_spoken_fields(
+                websocket, caller_leg, client,
+                "Return JSON with recipient_name and optional language. Extract only what the caller says. "
+                "Use empty strings if not stated.",
+            )
+            fields.update(extra)
+            caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
         else:
             await self._say(
                 caller_leg, client,
-                "Okay, I can help with that. Key in a ten-digit Indian mobile number, or a landline with its city code, "
-                "then press pound. You can key in 91 before the number. Or say India and then the full number; "
-                "you can mention their language too. You do not need to say plus.",
+                "Tell me their name and language, then say their number, or key in the number and press pound. "
+                "For India, key in a ten-digit mobile, or a landline city code such as 022 followed by eight digits. "
+                "You can key in 91 before the ten-digit number. Do not enter plus. When speaking, say India and then the number.",
             )
             fields = await self._collect_phone_input(websocket, caller_leg, client)
+            caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
         recipient_name = _clean_name(fields.get("recipient_name"))
-        raw_number = fields.get("phone_number")
-        destination = _normalize_spoken_number(raw_number)
+        destination = _normalize_spoken_number(fields.get("phone_number"))
         if not destination:
             call_diag["translated_call_stage"] = "number_not_recognized"
             await self._say(caller_leg, client,
-                            "I didn't get that number. Please say India and the full number, or key in the digits and press pound.")
+                            "I didn't get that number. Please say it again, or key in the digits and press pound.")
             fields = await self._collect_phone_input(websocket, caller_leg, client)
+            caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
             destination = _normalize_spoken_number(fields.get("phone_number"))
             recipient_name = _clean_name(fields.get("recipient_name"))
             if not destination:
@@ -239,30 +267,6 @@ class TranslationCallManager:
                 return None
         call_diag["translated_call_stage"] = "number_accepted"
         recipient_language = _language_tag(fields.get("language"))
-
-        caller_name = _clean_name(call_state.get("caller_name")) or _clean_name(fields.get("caller_name"))
-        if not caller_name:
-            await self._say(caller_leg, client,
-                            "What name should I use when I introduce you?")
-            fields = await self._collect_spoken_fields(
-                websocket, caller_leg, client,
-                "Return JSON with a single field name. Extract only the caller's stated name. "
-                "If unclear, return an empty name.",
-            )
-            caller_name = _clean_name(fields.get("name"))
-            if not caller_name:
-                await self._say(caller_leg, client,
-                                "I didn't catch your name. Please say it once more.")
-                fields = await self._collect_spoken_fields(
-                    websocket, caller_leg, client,
-                    "Return JSON with a single field name. Extract only the caller's stated name. "
-                    "If unclear, return an empty name.",
-                )
-                caller_name = _clean_name(fields.get("name"))
-            if not caller_name:
-                await self._say(caller_leg, client, "I couldn't get your name, so I didn't place the call.")
-                return None
-
         if not recipient_name:
             await self._say(
                 caller_leg, client,
@@ -273,6 +277,7 @@ class TranslationCallManager:
                 "Return JSON with recipient_name and optional language. Extract only what the caller says. "
                 "Language may be a language name or BCP-47 code. Use an empty string when not stated.",
             )
+            caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
             recipient_name = _clean_name(extra.get("recipient_name"))
             recipient_language = recipient_language or _language_tag(extra.get("language"))
             if not recipient_name:
@@ -285,11 +290,7 @@ class TranslationCallManager:
                             "For this demo I can call India or US numbers, not the Ph2AI number. I didn't place the call.")
             return None
 
-        await self._say(caller_leg, client,
-                        "Please say one short sentence in the language you'd like to speak. "
-                        "I will use it to detect the language and choose a matching translated voice.")
-        caller_sample = await self._capture_spoken_audio(websocket, caller_leg)
-        caller_profile = await self._detect_speaker_profile(client, caller_sample)
+        caller_profile = await self._detect_speaker_profile(client, caller_audio_sample or b"")
         caller_language = _language_tag(caller_profile.get("language"))
         caller_voice = _voice_name(caller_profile.get("voice_presentation"))
         if not caller_language:
@@ -297,23 +298,7 @@ class TranslationCallManager:
                 client, call_state.get("last_caller_transcript", "")
             ))
         if not caller_language:
-            await self._say(caller_leg, client, "I couldn't detect your language, so I didn't place the call.")
-            return None
-
-        await self._say(
-            caller_leg, client,
-            f"I will call {recipient_name} at a number ending in {destination[-4:]}. "
-            "Your speech will go to Google's global Gemini translation service, which is not restricted "
-            "to one country. Say yes to place the call, or no to cancel.",
-        )
-        confirmation = await self._collect_spoken_fields(
-            websocket, caller_leg, client,
-            "Return JSON with field confirmed set to true only for an unambiguous spoken yes, "
-            "and false for no, uncertainty, or silence.",
-        )
-        if confirmation.get("confirmed") is not True:
-            await self._say(caller_leg, client, "Okay. I didn't place the call.")
-            return None
+            caller_language = _language_tag(call_state.get("preferred_language")) or "en-IN"
         try:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
@@ -355,7 +340,7 @@ class TranslationCallManager:
                         raise ProtocolError("Invalid Exotel event")
                     kind = event.get("event")
                     if kind == "stop":
-                        return {}
+                        raise WebSocketDisconnect(code=1000)
                     if kind == "dtmf":
                         info = event.get("dtmf")
                         digit = info.get("digit", info.get("digits")) if isinstance(info, dict) else None
@@ -412,28 +397,10 @@ class TranslationCallManager:
             value = json.loads(response.text or "{}")
         except (TypeError, json.JSONDecodeError):
             return {}
-        return value if isinstance(value, dict) else {}
-
-    @staticmethod
-    async def _extract_text_call_details(client, transcript: str) -> dict:
-        from google.genai import types
-
-        prompt = (
-            "Extract any caller_name, recipient_name, phone_number, and recipient language explicitly stated "
-            "in this call request. Return JSON only. Convert spoken phone digits into ASCII digits. If the caller "
-            "says India followed by a ten-digit number, return those ten digits; retain 91 if spoken. "
-            "Do not guess or invent missing values; use empty strings when absent.\nRequest: " + transcript[:600]
-        )
-        response = await client.aio.models.generate_content(
-            model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
-            contents=[prompt],
-            config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=160),
-        )
-        try:
-            value = json.loads(response.text or "{}")
-        except (TypeError, json.JSONDecodeError):
+        if not isinstance(value, dict):
             return {}
-        return value if isinstance(value, dict) else {}
+        value["_audio_sample"] = audio
+        return value
 
     @staticmethod
     async def _capture_spoken_audio(websocket, leg) -> bytes:
@@ -452,7 +419,7 @@ class TranslationCallManager:
                 if not isinstance(event, dict):
                     raise ProtocolError("Invalid Exotel event")
                 if event.get("event") == "stop":
-                    return b""
+                    raise WebSocketDisconnect(code=1000)
                 if event.get("event") != "media":
                     continue
                 pending.extend(resampler.convert(leg.media(event)))
@@ -493,7 +460,10 @@ class TranslationCallManager:
             value = json.loads(response.text or "{}")
         except (TypeError, json.JSONDecodeError):
             return {}
-        return value if isinstance(value, dict) else {}
+        if not isinstance(value, dict):
+            return {}
+        value["_audio_sample"] = audio
+        return value
 
     @staticmethod
     async def _detect_language(client, audio: bytes) -> str | None:

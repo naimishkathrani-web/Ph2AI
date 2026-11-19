@@ -1,1 +1,1 @@
-Hello. I am your Phone AI Assistant. To continue, your call audio will be processed by Google in the United States. Press 1 to agree and continue, or hang up.
+Hello. I am your Phone AI Assistant. Exotel records this call for the Ph2AI demonstration, and Google processes the audio in the United States for AI assistance and translation. Press 1 to consent and continue, or hang up.
