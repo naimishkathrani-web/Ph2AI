@@ -535,6 +535,7 @@ async def serve_google_call(
         "last_batch_segments": 0,
         "input_transcription_updates": 0,
         "call_handoff_source": None,
+        "translated_call_stage": None,
         "translation_requested": False,
         "translated_call_started": False,
     })

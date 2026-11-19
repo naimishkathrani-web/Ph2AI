@@ -73,6 +73,17 @@ def _normalize_spoken_number(value) -> str | None:
     digits = "".join(str(unicodedata.digit(char)) for char in value if char.isdigit())
     if digits.startswith("00"):
         digits = digits[2:]
+    # Exotel keypad entry has no plus key. Accept India-local mobile numbers,
+    # 0-prefixed STD landlines, and 91-prefixed national numbers.
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) == 10:
+        return normalize_e164("+91" + digits)
+    if len(digits) == 12 and digits.startswith("91"):
+        return normalize_e164("+" + digits)
+    # Preserve the existing US demo path when the caller enters 1 + 10 digits.
+    if len(digits) == 11 and digits.startswith("1"):
+        return normalize_e164("+" + digits)
     return normalize_e164("+" + digits) if digits else None
 
 
@@ -184,24 +195,28 @@ class TranslationCallManager:
             )
             return None
         call_diag["translation_ready"] = True
+        call_diag["translated_call_stage"] = "collecting_number"
         await self._say(
             caller_leg, client,
-            "Okay, I can help with that. Please dial the full number with its country code, then press pound. "
-            "For India, start with plus nine one. Or say the full number and, if you know it, their language.",
+            "Okay, I can help with that. Key in a ten-digit Indian mobile number, or a landline with its city code, "
+            "then press pound. You can key in 91 before the number. Or say India and then the full number; "
+            "you can mention their language too. You do not need to say plus.",
         )
         fields = await self._collect_phone_input(websocket, caller_leg, client)
         recipient_name = _clean_name(fields.get("recipient_name"))
         raw_number = fields.get("phone_number")
         destination = _normalize_spoken_number(raw_number)
         if not destination:
+            call_diag["translated_call_stage"] = "number_not_recognized"
             await self._say(caller_leg, client,
-                            "I didn't get the full number. Please say it, or dial it with country code and press pound.")
+                            "I didn't get that number. Please say India and the full number, or key in the digits and press pound.")
             fields = await self._collect_phone_input(websocket, caller_leg, client)
             destination = _normalize_spoken_number(fields.get("phone_number"))
             recipient_name = _clean_name(fields.get("recipient_name"))
             if not destination:
                 await self._say(caller_leg, client, "I still couldn't get the number, so I didn't place the call.")
                 return None
+        call_diag["translated_call_stage"] = "number_accepted"
         recipient_language = _language_tag(fields.get("language"))
 
         caller_name = _clean_name(call_state.get("caller_name"))
@@ -289,10 +304,12 @@ class TranslationCallManager:
                 caller_leg=caller_leg, caller_websocket=websocket,
             )
         except RuntimeError:
+            call_diag["translated_call_stage"] = "exotel_dial_failed"
             await self._say(caller_leg, client,
                             "I could not start that translated call. No translation session was opened.")
             return None
         call_diag["translated_call_started"] = True
+        call_diag["translated_call_stage"] = "exotel_dial_started"
         await self._say(caller_leg, client,
                         f"Calling {recipient_name} now. Please hold while I connect you.")
         return call_id
@@ -310,7 +327,7 @@ class TranslationCallManager:
         silent_frames = 0
         frame_bytes = 3200
         try:
-            async with asyncio.timeout(35):
+            async with asyncio.timeout(18):
                 while len(captured) < 12 * 16000 * 2:
                     event = await websocket.receive_json()
                     if not isinstance(event, dict):
@@ -360,9 +377,10 @@ class TranslationCallManager:
         from google.genai import types
 
         prompt = (
-            "Return JSON with phone_number, recipient_name, and optional language. Extract a complete "
-            "international phone number exactly as spoken, using ASCII digits and including country code. "
-            "Extract a name or language only if stated. Do not invent missing digits; use empty strings when unclear."
+            "Return JSON with phone_number, recipient_name, and optional language. Return the phone digits "
+            "exactly as spoken. If the caller says India followed by a ten-digit local number, return just "
+            "those ten digits; if they say 91, retain 91. If they say a US country code, retain 1. "
+            "Do not add or guess digits. Extract a recipient name or language only if stated; use empty strings when unclear."
         )
         response = await client.aio.models.generate_content(
             model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),

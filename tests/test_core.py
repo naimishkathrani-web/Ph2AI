@@ -74,6 +74,10 @@ def test_live_call_request_handoff_catches_assistance_and_direct_dial_requests()
 
 def test_translation_phone_and_language_normalization():
     assert _normalize_spoken_number("919110829693") == "+919110829693"
+    assert _normalize_spoken_number("7016899689") == "+917016899689"
+    assert _normalize_spoken_number("India 7016899689") == "+917016899689"
+    assert _normalize_spoken_number("02212345678") == "+912212345678"
+    assert _normalize_spoken_number("912212345678") == "+912212345678"
     assert _normalize_spoken_number("0014155550123") == "+14155550123"
     assert _language_tag("Hindi") == "hi-IN"
     assert _language_tag("fr-FR") == "fr-FR"
@@ -84,6 +88,24 @@ def test_inbound_exotel_caller_accepts_indian_trunk_prefix():
     assert normalize_inbound_caller("7016899689") == "+917016899689"
     assert normalize_inbound_caller("+919876543210") == "+919876543210"
     assert normalize_inbound_caller("unknown") is None
+
+
+def test_translated_call_accepts_ten_digit_dtmf_without_plus():
+    class DtmfSocket:
+        def __init__(self):
+            self.events = iter([
+                {"event": "dtmf", "dtmf": {"digit": digit}}
+                for digit in "7016899689#"
+            ])
+
+        async def receive_json(self):
+            return next(self.events)
+
+    details = asyncio.run(TranslationCallManager._collect_phone_input(
+        DtmfSocket(), leg=SimpleNamespace(sample_rate=8000), client=None,
+    ))
+    assert details["phone_number"] == "7016899689"
+    assert _normalize_spoken_number(details["phone_number"]) == "+917016899689"
 
 
 def test_live_receiver_stays_open_across_multiple_model_turns():
