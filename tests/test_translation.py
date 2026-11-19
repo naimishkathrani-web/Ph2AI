@@ -243,5 +243,6 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
     assert observed["data"]["Record"] == "false"
     assert observed["data"]["From"] == "+919110829693"
     assert observed["data"]["CallerId"] == "+919999900000"
-    assert "/voice/translated/" in observed["data"]["StreamUrl"]
+    assert observed["data"]["StreamUrl"].startswith("wss://ph2ai.example.test/voice/translated/")
+    assert "https://" not in observed["data"]["StreamUrl"]
     assert "v" * 40 in observed["data"]["StreamUrl"]

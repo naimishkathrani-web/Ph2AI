@@ -921,8 +921,9 @@ class TranslationCallManager:
             )
             self._calls[call_id] = call
 
+        websocket_base = "wss://" + config["base"].removeprefix("https://")
         stream_url = (
-            f"{config['base']}/voice/translated/"
+            f"{websocket_base}/voice/translated/"
             f"{quote(os.getenv('MOTABHAI_VOICE_TOKEN', '').strip(), safe='')}/"
             f"{quote(call_id, safe='')}/recipient"
         )
