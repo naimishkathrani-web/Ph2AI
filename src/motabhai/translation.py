@@ -17,6 +17,7 @@ import re
 import secrets
 import struct
 import unicodedata
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from urllib.parse import quote
 
@@ -175,6 +176,109 @@ def _has_speech(pcm16k: bytes, vad=None) -> bool:
 
 def _voice_name(presentation: str | None) -> str | None:
     return _VOICE_NAMES.get(presentation or "")
+
+
+def _parse_exotel_call_sid(response: httpx.Response) -> str | None:
+    """Extract a valid Call Sid from an Exotel JSON or XML response."""
+    # 1. Try JSON parsing
+    try:
+        body = response.json()
+        if isinstance(body, dict):
+            call_obj = body.get("Call")
+            if not isinstance(call_obj, dict):
+                twilio_resp = body.get("TwilioResponse")
+                if isinstance(twilio_resp, dict):
+                    call_obj = twilio_resp.get("Call")
+            if not isinstance(call_obj, dict):
+                resp_obj = body.get("Response")
+                if isinstance(resp_obj, dict):
+                    call_obj = resp_obj.get("Call")
+            sid = (call_obj.get("Sid") if isinstance(call_obj, dict) else None) or body.get("Sid")
+            if isinstance(sid, str) and re.fullmatch(r"[A-Za-z0-9_-]{8,128}", sid.strip()):
+                return sid.strip()
+    except (ValueError, TypeError):
+        pass
+
+    # 2. Try XML parsing via ElementTree
+    text = getattr(response, "text", "") or ""
+    if "<" in text and ">" in text:
+        try:
+            root = ET.fromstring(text)
+            sid_elem = root.find(".//Call/Sid")
+            if sid_elem is None:
+                sid_elem = root.find(".//Sid")
+            if sid_elem is not None and isinstance(sid_elem.text, str):
+                sid = sid_elem.text.strip()
+                if re.fullmatch(r"[A-Za-z0-9_-]{8,128}", sid):
+                    return sid
+        except Exception:
+            pass
+
+        # 3. Fallback regex on XML text
+        m = re.search(r"<Sid>\s*([A-Za-z0-9_-]{8,128})\s*</Sid>", text)
+        if m:
+            return m.group(1)
+
+    return None
+
+
+def _extract_exotel_error(response: httpx.Response) -> tuple[str | None, str | None]:
+    """Extract sanitized (code, safe_message) from an Exotel JSON or XML error body."""
+    raw_code = None
+    raw_message = None
+
+    try:
+        body = response.json()
+        if isinstance(body, dict):
+            provider_error = body.get("RestException")
+            if not isinstance(provider_error, dict):
+                twilio_resp = body.get("TwilioResponse")
+                if isinstance(twilio_resp, dict):
+                    provider_error = twilio_resp.get("RestException")
+            if isinstance(provider_error, dict):
+                raw_code = provider_error.get("Code") or provider_error.get("ErrorCode")
+                raw_message = provider_error.get("Message") or provider_error.get("message")
+    except (ValueError, TypeError):
+        pass
+
+    text = getattr(response, "text", "") or ""
+    if not raw_message and "<" in text and ">" in text:
+        try:
+            root = ET.fromstring(text)
+            err_elem = root.find(".//RestException")
+            if err_elem is not None:
+                code_elem = err_elem.find("Code") or err_elem.find("ErrorCode")
+                if code_elem is not None and code_elem.text:
+                    raw_code = code_elem.text.strip()
+                msg_elem = err_elem.find("Message") or err_elem.find("message")
+                if msg_elem is not None and msg_elem.text:
+                    raw_message = msg_elem.text.strip()
+        except Exception:
+            pass
+
+        if not raw_message:
+            msg_match = re.search(r"<Message>\s*([^<]+)\s*</Message>", text, re.IGNORECASE)
+            if msg_match:
+                raw_message = msg_match.group(1)
+            code_match = re.search(r"<Code>\s*([^<]+)\s*</Code>", text, re.IGNORECASE)
+            if code_match:
+                raw_code = code_match.group(1)
+
+    safe_code = None
+    if raw_code is not None and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(raw_code).strip()):
+        safe_code = str(raw_code).strip()
+
+    safe_message = None
+    if isinstance(raw_message, str):
+        cleaned = " ".join(raw_message.split())
+        cleaned = re.sub(r"https?://\S+|wss?://\S+", "[url]", cleaned, flags=re.I)
+        cleaned = re.sub(r"(?<!\w)\+?\d[\d\s().-]{6,}\d(?!\w)", "[number]", cleaned)
+        cleaned = re.sub(r"\b[A-Za-z0-9_-]{32,}\b", "[token]", cleaned)
+        cleaned = re.sub(r"[^A-Za-z0-9 _.,:;()'/[\]-]", "", cleaned)
+        if cleaned:
+            safe_message = cleaned[:120]
+
+    return safe_code, safe_message
 
 
 @dataclass
@@ -965,7 +1069,7 @@ class TranslationCallManager:
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", os.getenv("MOTABHAI_VOICE_TOKEN", "").strip()):
             await self._remove(call)
             raise RuntimeError("Voice WebSocket token is not configured")
-        url = f"https://{config['host']}/v1/Accounts/{quote(config['account'], safe='')}/Calls/connect"
+        url = f"https://{config['host']}/v1/Accounts/{quote(config['account'], safe='')}/Calls/connect.json"
         payload = {
             "From": target,
             "CallerId": _exotel_caller_id(config["exophone"]),
@@ -975,38 +1079,29 @@ class TranslationCallManager:
             "TimeLimit": str(int(os.getenv("MOTABHAI_TRANSLATION_MAX_SECONDS", "300"))),
             "CustomField": "ph2ai-translation",
         }
+        headers = {"Accept": "application/json"}
         response = None
         try:
             async with httpx.AsyncClient(timeout=12.0) as client:
                 response = await client.post(
-                    url, data=payload, auth=(config["api_key"], config["api_token"])
+                    url, data=payload, headers=headers, auth=(config["api_key"], config["api_token"])
                 )
             if call_diag is not None:
                 call_diag["exotel_http_status"] = response.status_code
-                try:
-                    error_body = response.json()
-                    provider_error = error_body.get("RestException", {}) if isinstance(error_body, dict) else {}
-                    if isinstance(provider_error, dict):
-                        code = provider_error.get("Code") or provider_error.get("ErrorCode")
-                        if isinstance(code, (str, int)) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(code)):
-                            call_diag["exotel_error_code"] = str(code)
-                        message = provider_error.get("Message") or provider_error.get("message")
-                        if isinstance(message, str):
-                            safe_message = " ".join(message.split())
-                            safe_message = re.sub(r"https?://\S+|wss?://\S+", "[url]", safe_message, flags=re.I)
-                            safe_message = re.sub(r"(?<!\w)\+?\d[\d\s().-]{6,}\d(?!\w)", "[number]", safe_message)
-                            safe_message = re.sub(r"\b[A-Za-z0-9_-]{32,}\b", "[token]", safe_message)
-                            safe_message = re.sub(r"[^A-Za-z0-9 _.,:;()'/-]", "", safe_message)
-                            if safe_message:
-                                call_diag["exotel_error_message"] = safe_message[:120]
-                except (ValueError, TypeError):
-                    pass
+                error_code, error_message = _extract_exotel_error(response)
+                if error_code:
+                    call_diag["exotel_error_code"] = error_code
+                if error_message:
+                    call_diag["exotel_error_message"] = error_message
             response.raise_for_status()
-            body = response.json()
-            sid = body.get("Call", {}).get("Sid")
-            if not isinstance(sid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{8,128}", sid):
+            sid = _parse_exotel_call_sid(response)
+            if not sid:
+                if call_diag is not None:
+                    call_diag["call_setup_error"] = "missing_or_invalid_call_sid"
                 raise RuntimeError("Exotel did not return a usable call identifier")
-        except Exception:
+        except Exception as exc:
+            if call_diag is not None and "call_setup_error" not in call_diag:
+                call_diag["call_setup_error"] = type(exc).__name__[:48]
             await self._remove(call)
             raise RuntimeError("Exotel could not start the recipient call") from None
         call.call_sid = sid

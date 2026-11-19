@@ -173,8 +173,8 @@ def test_exotel_dual_channel_recording_is_started_with_explicit_action(monkeypat
         async def __aexit__(self, *_args):
             return None
 
-        async def post(self, url, *, data, auth):
-            observed.update(url=url, data=data, auth=auth)
+        async def post(self, url, *, data, auth, headers=None):
+            observed.update(url=url, data=data, auth=auth, headers=headers)
             return Response()
 
     manager = TranslationCallManager()
@@ -239,8 +239,8 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
         async def __aexit__(self, *_args):
             return False
 
-        async def post(self, url, *, data, auth):
-            observed.update(url=url, data=data, auth=auth)
+        async def post(self, url, *, data, auth, headers=None):
+            observed.update(url=url, data=data, auth=auth, headers=headers)
             return Response()
 
     monkeypatch.setattr("motabhai.translation.httpx.AsyncClient", Client)
@@ -257,9 +257,198 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
 
     asyncio.run(scenario())
     assert observed["url"].startswith("https://api.in.exotel.com/")
+    assert observed["url"].endswith("/Calls/connect.json")
+    assert observed["headers"] == {"Accept": "application/json"}
     assert observed["data"]["Record"] == "false"
     assert observed["data"]["From"] == "+919110829693"
     assert observed["data"]["CallerId"] == "09999900000"
     assert observed["data"]["StreamUrl"].startswith("wss://ph2ai.example.test/voice/translated/")
     assert "https://" not in observed["data"]["StreamUrl"]
     assert "v" * 40 in observed["data"]["StreamUrl"]
+
+
+def test_exotel_connect_accepts_observed_json_and_xml_responses(monkeypatch):
+    _enable_test_config(monkeypatch)
+
+    class MockJsonResponse:
+        status_code = 200
+        text = '{"Call": {"Sid": "1ba1b25d113c4932f657c8bfc10f1abj", "Status": "queued"}}'
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"Call": {"Sid": "1ba1b25d113c4932f657c8bfc10f1abj", "Status": "queued"}}
+
+    class MockXmlResponse:
+        status_code = 200
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<TwilioResponse>\n'
+            '    <Call>\n'
+            '        <Sid>1ba1b25d113c4932f657c8bfc10f1abj</Sid>\n'
+            '        <Status>queued</Status>\n'
+            '    </Call>\n'
+            '</TwilioResponse>'
+        )
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            raise ValueError("Expecting value: line 1 column 1 (char 0)")
+
+    for mock_resp in (MockJsonResponse(), MockXmlResponse()):
+        class Client:
+            def __init__(self, **_kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def post(self, url, *, data, auth, headers=None):
+                return mock_resp
+
+        monkeypatch.setattr("motabhai.translation.httpx.AsyncClient", Client)
+        manager = TranslationCallManager()
+        diag = {}
+
+        async def scenario():
+            call_id = await manager.start_from_caller(
+                caller_phone="+917016899689", destination="+919110829693",
+                caller_language="en-IN", recipient_language="hi-IN",
+                caller_leg=object(), caller_websocket=object(),
+                call_diag=diag,
+            )
+            assert call_id in manager._calls
+            call = manager._calls[call_id]
+            assert call.call_sid == "1ba1b25d113c4932f657c8bfc10f1abj"
+            await manager._remove(call)
+
+        asyncio.run(scenario())
+        assert diag.get("exotel_http_status") == 200
+        assert "call_setup_error" not in diag
+
+
+def test_exotel_connect_sanitizes_errors_from_both_json_and_xml(monkeypatch):
+    _enable_test_config(monkeypatch)
+
+    class MockJsonError:
+        status_code = 400
+        text = '{"RestException": {"Message": "Invalid destination +919110829693 for key secret_token_1234567890abcdef1234567890", "Code": "400"}}'
+
+        def raise_for_status(self):
+            import httpx
+            raise httpx.HTTPStatusError("Bad Request", request=None, response=self)
+
+        def json(self):
+            return {
+                "RestException": {
+                    "Message": "Invalid destination +919110829693 for key secret_token_1234567890abcdef1234567890",
+                    "Code": "400",
+                }
+            }
+
+    class MockXmlError:
+        status_code = 400
+        text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<TwilioResponse>\n'
+            '    <RestException>\n'
+            '        <Code>400</Code>\n'
+            '        <Message>Invalid destination +919110829693 for key secret_token_1234567890abcdef1234567890</Message>\n'
+            '    </RestException>\n'
+            '</TwilioResponse>'
+        )
+
+        def raise_for_status(self):
+            import httpx
+            raise httpx.HTTPStatusError("Bad Request", request=None, response=self)
+
+        def json(self):
+            raise ValueError("Expecting value")
+
+    for mock_resp in (MockJsonError(), MockXmlError()):
+        class Client:
+            def __init__(self, **_kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_args):
+                return False
+
+            async def post(self, url, *, data, auth, headers=None):
+                return mock_resp
+
+        monkeypatch.setattr("motabhai.translation.httpx.AsyncClient", Client)
+        manager = TranslationCallManager()
+        diag = {}
+
+        async def scenario():
+            with pytest.raises(RuntimeError, match="could not start"):
+                await manager.start_from_caller(
+                    caller_phone="+917016899689", destination="+919110829693",
+                    caller_language="en-IN", recipient_language="hi-IN",
+                    caller_leg=object(), caller_websocket=object(),
+                    call_diag=diag,
+                )
+
+        asyncio.run(scenario())
+        assert diag.get("exotel_http_status") == 400
+        assert diag.get("exotel_error_code") == "400"
+        msg = diag.get("exotel_error_message", "")
+        assert "[number]" in msg
+        assert "+919110829693" not in msg
+        assert "secret_token" not in msg
+        assert len(manager._calls) == 0
+
+
+def test_exotel_connect_missing_or_invalid_sid_fails_safely(monkeypatch):
+    _enable_test_config(monkeypatch)
+
+    class MockEmptySidResponse:
+        status_code = 200
+        text = '{"Call": {"Sid": "", "Status": "queued"}}'
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"Call": {"Sid": "", "Status": "queued"}}
+
+    class Client:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        async def post(self, url, *, data, auth, headers=None):
+            return MockEmptySidResponse()
+
+    monkeypatch.setattr("motabhai.translation.httpx.AsyncClient", Client)
+    manager = TranslationCallManager()
+    diag = {}
+
+    async def scenario():
+        with pytest.raises(RuntimeError, match="could not start"):
+            await manager.start_from_caller(
+                caller_phone="+917016899689", destination="+919110829693",
+                caller_language="en-IN", recipient_language="hi-IN",
+                caller_leg=object(), caller_websocket=object(),
+                call_diag=diag,
+            )
+
+    asyncio.run(scenario())
+    assert diag.get("exotel_http_status") == 200
+    assert diag.get("call_setup_error") == "missing_or_invalid_call_sid"
+    assert len(manager._calls) == 0
+
