@@ -57,6 +57,24 @@ def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
     assert "google processes audio in the united states" in script
 
 
+def test_translated_call_ringback_has_on_and_off_cadence():
+    class AudioLeg:
+        sample_rate = 8000
+        sent = None
+
+        async def send_audio(self, pcm):
+            self.sent = pcm
+
+    leg = AudioLeg()
+    asyncio.run(TranslationCallManager._send_ringback_frame(leg, 0.2))
+    ringing = leg.sent
+    asyncio.run(TranslationCallManager._send_ringback_frame(leg, 1.2))
+    silence = leg.sent
+    assert len(ringing) == len(silence) == 3200
+    assert any(ringing)
+    assert not any(silence)
+
+
 def test_post_consent_prompt_is_packaged_telephone_audio():
     pcm, rate = _post_consent_prompt_audio()
     assert rate in {8000, 16000, 22050, 24000, 32000, 44100, 48000}

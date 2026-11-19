@@ -130,6 +130,8 @@ class TranslationCall:
     caller_websocket: WebSocket
     ready: asyncio.Event = field(default_factory=asyncio.Event)
     closed: asyncio.Event = field(default_factory=asyncio.Event)
+    recipient_answered: asyncio.Event = field(default_factory=asyncio.Event)
+    recipient_consented: asyncio.Event = field(default_factory=asyncio.Event)
     recipient_leg: ExotelLeg | None = None
     last_voice_at: dict[str, float] = field(default_factory=dict)
     cleanup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -723,6 +725,7 @@ class TranslationCallManager:
                     if event.get("event") != "start":
                         raise ProtocolError("Expected Exotel start event")
                     leg.start(event)
+                    call.recipient_answered.set()
                 greeting = (
                     f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
                     "I can help translate your conversation. Exotel records this Ph2AI demonstration call. "
@@ -740,6 +743,7 @@ class TranslationCallManager:
                 if consent.get("consent") is not True:
                     await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
                     return
+                call.recipient_consented.set()
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
                 language_sample = await self._capture_spoken_audio(websocket, leg)
@@ -775,7 +779,9 @@ class TranslationCallManager:
 
         try:
             deadline = asyncio.get_running_loop().time() + 60
-            next_tone = asyncio.get_running_loop().time() + 1.5
+            ring_cycle_started = asyncio.get_running_loop().time()
+            answer_notice_spoken = False
+            consent_notice_spoken = False
             while not call.ready.is_set() and not call.closed.is_set():
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
@@ -793,11 +799,29 @@ class TranslationCallManager:
                 except TimeoutError:
                     pass
                 now = asyncio.get_running_loop().time()
-                if now >= next_tone and not call.ready.is_set():
-                    await self._send_hold_tick(call.caller_leg)
-                    next_tone = now + 2.5
+                if call.recipient_answered.is_set() and not answer_notice_spoken:
+                    await self._say(
+                        call.caller_leg, client,
+                        "They answered. I am explaining the translation call and asking their permission. Please hold.",
+                    )
+                    answer_notice_spoken = True
+                    ring_cycle_started = asyncio.get_running_loop().time()
+                if call.recipient_consented.is_set() and not consent_notice_spoken:
+                    await self._say(
+                        call.caller_leg, client,
+                        "They agreed to the recording and translation. I am detecting their language, then I will connect you.",
+                    )
+                    consent_notice_spoken = True
+                    ring_cycle_started = asyncio.get_running_loop().time()
+                if not call.ready.is_set():
+                    await self._send_ringback_frame(call.caller_leg, now - ring_cycle_started)
             if call.closed.is_set():
                 return
+            if consent_notice_spoken:
+                await self._say(
+                    call.caller_leg, client,
+                    "The translated call is connected. You can start speaking now.",
+                )
             await self._serve_audio(
                 call, "caller", call.caller_websocket, call.caller_leg,
                 self._config(),
@@ -810,12 +834,14 @@ class TranslationCallManager:
             await self._finish(call, reason="caller_end")
 
     @staticmethod
-    async def _send_hold_tick(leg):
-        """Send a short, low-volume ringback tick while the recipient is screened."""
+    async def _send_ringback_frame(leg, elapsed: float):
+        """Send a familiar ringback cadence while Exotel screens the recipient."""
         rate = leg.sample_rate
         samples = bytearray()
-        for index in range(int(rate * 0.22)):
-            value = int(850 * math.sin(2 * math.pi * 440 * index / rate))
+        frame_count = int(rate * 0.2)
+        ring_on = elapsed % 3.0 < 1.0
+        for index in range(frame_count):
+            value = int(900 * math.sin(2 * math.pi * 400 * index / rate)) if ring_on else 0
             samples.extend(struct.pack("<h", value))
         await leg.send_audio(bytes(samples))
 
