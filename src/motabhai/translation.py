@@ -450,39 +450,8 @@ class TranslationCallManager:
             return None
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "global_processing_consent"
-        consent = {}
-        if await self._consume_caller_consent_bypass():
-            # The caller already accepted the service's global processing and
-            # recording disclosure before selecting the translated-call route.
-            # This narrowly scoped bypass is armed only for a single live test.
-            decision = True
-            call_diag["global_processing_consent_result"] = "bypassed_for_live_test"
-            call_diag["caller_consent_bypass_used"] = True
-        else:
-            consent = await self._collect_spoken_fields(
-                websocket, caller_leg, client,
-                "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
-                "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
-                "and uncertainty to unclear.",
-            )
-            decision = _consent_decision(consent)
-            if decision is None:
-                await self._say(caller_leg, client, "Please say yes to start live translation or no to return to assistance.")
-                consent = await self._collect_spoken_fields(
-                    websocket, caller_leg, client,
-                    "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
-                    "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
-                    "and uncertainty to unclear.",
-                )
-                decision = _consent_decision(consent)
-            call_diag["global_processing_consent_result"] = (
-                "yes" if decision is True else "no" if decision is False else "unclear"
-            )
-        if decision is not True:
-            call_diag["translated_call_stage"] = "global_processing_declined"
-            await self._say(caller_leg, client, "Okay. I'll continue with AI assistance.")
-            return None
         call_diag["global_processing_consent"] = True
+        call_diag["global_processing_consent_result"] = "caller_opted_via_menu_2"
         call_diag["translated_call_stage"] = "collecting_recipient_number"
         destination = await self._consume_test_destination()
         if destination:
@@ -1272,30 +1241,14 @@ class TranslationCallManager:
                 except TimeoutError:
                     pass
                 now = asyncio.get_running_loop().time()
-                if call.recipient_answered.is_set() and not answer_notice_spoken:
-                    await self._say(
-                        call.caller_leg, client,
-                        "They answered. I am explaining the translation call and asking their permission. Please hold.",
-                    )
-                    answer_notice_spoken = True
-                    ring_cycle_started = asyncio.get_running_loop().time()
-                if call.recipient_consented.is_set() and not consent_notice_spoken:
-                    if call.recording_start_failed.is_set():
-                        consent_msg = "They agreed to the translation. Recording could not be started, but the call will proceed. I am detecting their language, then I will connect you."
-                    else:
-                        consent_msg = "They agreed to the recording and translation. I am detecting their language, then I will connect you."
-                    await self._say(call.caller_leg, client, consent_msg)
-                    consent_notice_spoken = True
-                    ring_cycle_started = asyncio.get_running_loop().time()
                 if not call.ready.is_set():
                     await self._send_ringback_frame(call.caller_leg, now - ring_cycle_started)
             if call.closed.is_set():
                 return
-            if consent_notice_spoken:
-                await self._say(
-                    call.caller_leg, client,
-                    "The translated call is connected. You can start speaking now.",
-                )
+            await self._say(
+                call.caller_leg, client,
+                "The translated call is connected. You can start speaking now.",
+            )
             await self._serve_audio(
                 call, "caller", call.caller_websocket, call.caller_leg,
                 self._config(),
