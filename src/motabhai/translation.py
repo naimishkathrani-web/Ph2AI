@@ -161,6 +161,20 @@ class TranslationCallManager:
         if not isinstance(text, str):
             return False
         normalized = " ".join(text.casefold().split())
+        # Handle natural requests to speak with a relative even when callers
+        # do not use the words "call" or "dial".
+        if re.search(
+            r"\b(want|need|would like|wish)\b.{0,35}\b(talk|speak|chat)\b"
+            r".{0,35}\b(to|with)\b.{0,35}\b(wife|husband|mother|mom|father|dad|"
+            r"friend|biwi|patni|bayko)\b",
+            normalized,
+        ):
+            return True
+        # Spoken requests often append the entire number instead of naming a
+        # relationship. Require both a call verb and a full-length number.
+        call_match = re.search(r"\b(call|dial|phone|ring)\b", normalized)
+        if call_match and sum(char.isdigit() for char in normalized[call_match.end():]) >= 10:
+            return True
         patterns = (
             r"\b(help|want|need|could you|can you)\b.{0,50}\b(call|dial|phone|ring|connect)\b",
             r"\b(call|dial|phone|ring)\b.{0,50}\b(any number|a number|this number|that number|"

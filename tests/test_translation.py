@@ -43,6 +43,9 @@ def test_language_detection_normalizes_supported_live_translate_tags():
 def test_call_request_detection_is_explicit_and_multilingual():
     detect = TranslationCallManager.is_call_request
     assert detect("Please call my wife and translate for us")
+    assert detect("I want to talk to my wife")
+    assert detect("I want to speak with my wife")
+    assert detect("Please dial 919110829693")
     assert detect("help me connect with my wife")
     assert detect("Can you call my friend?")
     assert detect("कॉल करो")
