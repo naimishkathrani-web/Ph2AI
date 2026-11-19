@@ -1042,6 +1042,18 @@ async def serve_google_call(
                 await websocket.close(code=1011)
     finally:
         call_diag["duration_ms"] = int((loop.time() - started) * 1000)
+        # Only emit allowlisted operational fields; never log names, numbers,
+        # transcripts, authenticated URLs, or audio.
+        safe_fields = (
+            "duration_ms", "close_reason", "error_type", "google_error_code",
+            "media_events_received", "input_transcription_updates",
+            "translation_requested", "call_handoff_source", "translation_ready",
+            "translated_call_stage", "translated_call_started", "call_setup_error",
+            "exotel_http_status", "exotel_error_code", "global_processing_consent",
+            "recording_consent", "live_session_opened", "turns_completed",
+        )
+        trace = {key: call_diag[key] for key in safe_fields if key in call_diag}
+        print(json.dumps({"event": "ph2ai_call_trace", **trace}, separators=(",", ":")), flush=True)
         for task in (reader_task, processor_task, playback_task):
             if task is not None and not task.done():
                 task.cancel()

@@ -344,6 +344,7 @@ class TranslationCallManager:
                 recipient_language_override=recipient_language,
                 caller_voice=caller_voice,
                 caller_leg=caller_leg, caller_websocket=websocket,
+                call_diag=call_diag,
             )
         except RuntimeError:
             call_diag["translated_call_stage"] = "exotel_dial_failed"
@@ -654,6 +655,7 @@ class TranslationCallManager:
         recipient_language_override: str | None = None,
         caller_voice: str | None = None, recipient_voice: str | None = None,
         caller_leg: ExotelLeg, caller_websocket: WebSocket,
+        call_diag: dict | None = None,
     ) -> str:
         config = self._config()
         source = normalize_e164(caller_phone)
@@ -700,11 +702,23 @@ class TranslationCallManager:
             "TimeLimit": str(int(os.getenv("MOTABHAI_TRANSLATION_MAX_SECONDS", "300"))),
             "CustomField": "ph2ai-translation",
         }
+        response = None
         try:
             async with httpx.AsyncClient(timeout=12.0) as client:
                 response = await client.post(
                     url, data=payload, auth=(config["api_key"], config["api_token"])
                 )
+            if call_diag is not None:
+                call_diag["exotel_http_status"] = response.status_code
+                try:
+                    error_body = response.json()
+                    provider_error = error_body.get("RestException", {}) if isinstance(error_body, dict) else {}
+                    if isinstance(provider_error, dict):
+                        code = provider_error.get("Code") or provider_error.get("ErrorCode")
+                        if isinstance(code, (str, int)) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(code)):
+                            call_diag["exotel_error_code"] = str(code)
+                except (ValueError, TypeError):
+                    pass
             response.raise_for_status()
             body = response.json()
             sid = body.get("Call", {}).get("Sid")

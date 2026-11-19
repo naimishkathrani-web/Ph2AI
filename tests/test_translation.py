@@ -144,6 +144,8 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
     observed = {}
 
     class Response:
+        status_code = 200
+
         def raise_for_status(self):
             pass
 
