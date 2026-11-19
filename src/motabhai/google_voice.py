@@ -87,7 +87,7 @@ def _post_consent_prompt_audio() -> tuple[bytes, int]:
 
 async def _google_speech(client, text: str, voice: str | None = None) -> tuple[bytes, int]:
     model = os.getenv("GOOGLE_TTS_MODEL", "gemini-3.8-flash-tts").strip()
-    voice = (voice or os.getenv("GOOGLE_TTS_VOICE", "Kore")).strip()
+    voice = (voice or os.getenv("GOOGLE_TTS_VOICE", "Erinome")).strip()
     response = await client.aio.models.generate_content(
         model=model,
         contents=[{"role": "user", "parts": [{"text": text[:1200]}]}],
@@ -644,7 +644,7 @@ async def serve_google_call(
         nonlocal input_guard_until
         nonlocal playback_task
         synthesis_started = loop.time()
-        selected_voice = os.getenv("GOOGLE_TTS_VOICE", "Kore")
+        selected_voice = os.getenv("GOOGLE_TTS_VOICE", "Erinome")
         audio24, audio_rate = await _google_speech(client, text, selected_voice)
         call_diag["last_synthesis_ms"] = int((loop.time() - synthesis_started) * 1000)
         if allow_barge_in and (epoch != turn_epoch or user_speaking.is_set()):
