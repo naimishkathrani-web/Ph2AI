@@ -971,18 +971,14 @@ class TranslationCallManager:
                 if not isinstance(event, dict):
                     raise ProtocolError("Invalid Exotel event")
                 kind = event.get("event")
-                print(f"[DEBUG_DIGITS] received event kind={kind}", flush=True)
                 if kind == "stop":
                     return None
                 if kind == "media":
                     leg.media(event)  # not sent to AI while keypad input is collected
                     continue
                 if kind != "dtmf":
-                    if kind not in ("connected", "mark"):
-                        print(f"[DEBUG_DIGITS] ignoring unexpected event kind={kind}", flush=True)
                     continue
                 data = event.get("dtmf")
-                print(f"[DEBUG_DIGITS] dtmf data: {data}", flush=True)
                 digit = data.get("digit", data.get("digits")) if isinstance(data, dict) else None
                 if not isinstance(digit, str):
                     continue
@@ -1176,16 +1172,12 @@ class TranslationCallManager:
                         "This test call may be recorded by Exotel after you join. Your speech will be streamed to Google's global Gemini service for live translation; processing is not limited to one country. "
                         "To join and agree to recording and translation, press 1. Otherwise, hang up.",
                     )
-                    print(f"[DEBUG_RECIPIENT] waiting for join_digit...", flush=True)
                     join_digit = await self._collect_digits(websocket, leg, max_digits=1)
-                    print(f"[DEBUG_RECIPIENT] collected join_digit: {repr(join_digit)}", flush=True)
                     if join_digit != "1":
-                        print(f"[DEBUG_RECIPIENT] join_digit != 1, aborting recipient call", flush=True)
                         await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
                         return
                     call.diagnostics["recipient_consent_method"] = "dtmf"
                     call.recipient_consented.set()
-                    print(f"[DEBUG_RECIPIENT] recipient_consented set to True!", flush=True)
                     try:
                         await self._start_exotel_recording(call)
                         call.diagnostics["recording_started_after_consent"] = True
@@ -1254,7 +1246,7 @@ class TranslationCallManager:
         from motabhai.server import ProtocolError
 
         try:
-            deadline = asyncio.get_running_loop().time() + 60
+            deadline = asyncio.get_running_loop().time() + 120
             ring_cycle_started = asyncio.get_running_loop().time()
             answer_notice_spoken = False
             consent_notice_spoken = False
@@ -1262,6 +1254,8 @@ class TranslationCallManager:
                 if call.recording_start_failed.is_set():
                     # Recording is best-effort; do not disconnect.
                     pass
+                if call.recipient_answered.is_set():
+                    deadline = max(deadline, asyncio.get_running_loop().time() + 90)
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     await self._say(call.caller_leg, client,
