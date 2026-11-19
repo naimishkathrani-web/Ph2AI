@@ -204,8 +204,8 @@ class TranslationCallManager:
         self._lock = asyncio.Lock()
         self._caller_consent_bypass_consumed = False
         self._caller_consent_bypass_lock = asyncio.Lock()
-        self._no_recording_test_consumed = False
-        self._no_recording_test_lock = asyncio.Lock()
+        self._recipient_keypad_test_consumed = False
+        self._recipient_keypad_test_lock = asyncio.Lock()
 
     async def _consume_caller_consent_bypass(self) -> bool:
         """Use the explicitly armed caller-consent bypass for one live test only."""
@@ -217,14 +217,14 @@ class TranslationCallManager:
             self._caller_consent_bypass_consumed = True
             return True
 
-    async def _consume_no_recording_test(self) -> bool:
-        """Use the no-recording recipient flow for one explicitly armed test call."""
-        if os.getenv("MOTABHAI_TRANSLATION_NO_RECORDING_TEST_ONCE", "0").strip() != "1":
+    async def _consume_recipient_keypad_test(self) -> bool:
+        """Use the DTMF recipient opt-in flow for one explicitly armed test call."""
+        if os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_KEYPAD_TEST_ONCE", "0").strip() != "1":
             return False
-        async with self._no_recording_test_lock:
-            if self._no_recording_test_consumed:
+        async with self._recipient_keypad_test_lock:
+            if self._recipient_keypad_test_consumed:
                 return False
-            self._no_recording_test_consumed = True
+            self._recipient_keypad_test_consumed = True
             return True
 
     def is_ready(self) -> bool:
@@ -1007,20 +1007,30 @@ class TranslationCallManager:
                         raise ProtocolError("Expected Exotel start event")
                     leg.start(event)
                     call.recipient_answered.set()
-                no_recording_test = await self._consume_no_recording_test()
-                if no_recording_test:
+                recipient_keypad_test = await self._consume_recipient_keypad_test()
+                if recipient_keypad_test:
                     await self._say(
                         leg, client,
                         f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
-                        "This one-time test call will not be recorded. Your speech will be streamed to Google's global Gemini service for live translation; processing is not limited to one country. "
-                        "To join the translated call, press 1. Otherwise, hang up.",
+                        "This test call may be recorded by Exotel after you join. Your speech will be streamed to Google's global Gemini service for live translation; processing is not limited to one country. "
+                        "To join and agree to recording and translation, press 1. Otherwise, hang up.",
                     )
                     join_digit = await self._collect_digits(websocket, leg, max_digits=1)
                     if join_digit != "1":
                         await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
                         return
-                    call.diagnostics["recording_skipped_for_test"] = True
                     call.diagnostics["recipient_consent_method"] = "dtmf"
+                    try:
+                        await self._start_exotel_recording(call)
+                    except Exception:
+                        call.recording_start_failed.set()
+                        call.diagnostics["recording_start_failed"] = True
+                        await self._say(
+                            leg, client,
+                            "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
+                        )
+                        return
+                    call.diagnostics["recording_started_after_consent"] = True
                 else:
                     greeting = (
                         f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "

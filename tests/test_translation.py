@@ -115,15 +115,15 @@ def test_caller_global_processing_bypass_is_off_by_default_and_consumed_once(mon
     assert results.count(False) == 7
 
 
-def test_no_recording_test_flow_is_off_by_default_and_consumed_once(monkeypatch):
+def test_recipient_keypad_test_flow_is_off_by_default_and_consumed_once(monkeypatch):
     manager = TranslationCallManager()
-    assert asyncio.run(manager._consume_no_recording_test()) is False
+    assert asyncio.run(manager._consume_recipient_keypad_test()) is False
 
-    monkeypatch.setenv("MOTABHAI_TRANSLATION_NO_RECORDING_TEST_ONCE", "1")
+    monkeypatch.setenv("MOTABHAI_TRANSLATION_RECIPIENT_KEYPAD_TEST_ONCE", "1")
 
     async def consume_concurrently():
         return await asyncio.gather(*(
-            manager._consume_no_recording_test() for _ in range(8)
+            manager._consume_recipient_keypad_test() for _ in range(8)
         ))
 
     results = asyncio.run(consume_concurrently())
