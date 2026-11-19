@@ -52,9 +52,9 @@ def test_prerecorded_phone_greeting_is_packaged_telephone_audio():
     assert len(pcm) > 0 and len(pcm) % 2 == 0
     assert 5 <= len(pcm) / (rate * 2) <= 20
     script = Path("src/motabhai/phone_greeting.txt").read_text(encoding="utf-8").casefold()
-    assert "exotel records this call" in script
+    assert "exotel records this ph2ai demo call" in script
     assert "press 1 to consent" in script
-    assert "google processes the audio in the united states" in script
+    assert "google processes audio in the united states" in script
 
 
 def test_post_consent_prompt_is_packaged_telephone_audio():

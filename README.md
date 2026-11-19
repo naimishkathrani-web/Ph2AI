@@ -4,7 +4,7 @@ Phone-first Gemini voice assistance for people using ordinary phones in India. T
 
 ## Current state
 
-The local product service includes a prerecorded disclosure that Exotel records demonstration calls and Google processes audio in the United States. Caller audio processing starts only after the caller presses 1; otherwise the call ends. Gemini replies in the caller's language and supports interruptions. SMS and translated outbound calling remain separate, disabled-by-default features. No Ph2AI phone call, SMS exchange, or translated call has passed end-to-end acceptance. Exotel trial-account and DLT restrictions still block SMS activation. See [MVP implementation status](docs/MVP_IMPLEMENTATION_STATUS.md) for evidence and blockers.
+The local product service includes a prerecorded disclosure that Exotel records demonstration calls and Google processes audio in the United States for regular AI assistance. Caller audio processing starts only after the caller presses 1; otherwise the call ends. A translated call uses Google's global Gemini endpoint and asks for separate spoken consent before any translation call is placed. Gemini replies in the caller's language and supports interruptions. SMS and translated outbound calling remain separate, disabled-by-default features. No Ph2AI phone call, SMS exchange, or translated call has passed end-to-end acceptance. Exotel trial-account and DLT restrictions still block SMS activation. See [MVP implementation status](docs/MVP_IMPLEMENTATION_STATUS.md) for evidence and blockers.
 
 The authenticated voice transport, prerecorded greeting, SMS consent/idempotency and bridge logic have a local automated test suite. Run it and follow the staged provider acceptance steps in the [MVP test runbook](docs/MVP_TEST_RUNBOOK.md):
 
@@ -28,7 +28,7 @@ Fill the private `.env` using your own project/service credentials. Use Google C
 .\.venv\Scripts\python.exe -m uvicorn motabhai.server:app --env-file .env --host 127.0.0.1 --port 8080 --workers 1 --no-access-log
 ```
 
-The application exposes `/health`, `/readiness`, and the Exotel voice WebSocket `/voice/inbound/{MOTABHAI_VOICE_TOKEN}`. Caller audio is held until the caller presses 1 to consent to Exotel recording and US processing. Firestore preferences are written only after a separate save-consent step. The secret-bearing WebSocket URL must not be exposed through retained request logs. Deployments need an explicit Cloud Run request-log exclusion or equivalent before live calls.
+The application exposes `/health`, `/readiness`, and the Exotel voice WebSocket `/voice/inbound/{MOTABHAI_VOICE_TOKEN}`. Caller audio is held until the caller presses 1 to consent to Exotel recording and US processing. Live translated calls separately disclose global processing and require spoken consent. Firestore preferences are written only after a separate save-consent step. The secret-bearing WebSocket URL must not be exposed through retained request logs. Deployments need an explicit Cloud Run request-log exclusion or equivalent before live calls.
 
 ## MVP claim
 

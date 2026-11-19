@@ -201,6 +201,25 @@ class TranslationCallManager:
             )
             return None
         call_diag["translation_ready"] = True
+        call_diag["translated_call_stage"] = "global_processing_consent"
+        await self._say(
+            caller_leg, client,
+            "Live translation sends both sides' speech to Google's global Gemini service; processing is not limited to one country. "
+            "Say yes if you agree to start a translated call, or no to continue with AI assistance only.",
+        )
+        consent = await self._collect_spoken_fields(
+            websocket, caller_leg, client,
+            "Return JSON with confirmed set to true only if the caller clearly agrees to the disclosed global processing "
+            "and asks to continue. Return false for no, uncertainty, or silence.",
+        )
+        if consent.get("confirmed") is not True:
+            call_diag["translated_call_stage"] = "global_processing_declined"
+            await self._say(
+                caller_leg, client,
+                "Okay. I will not start the translated call. We can keep talking here.",
+            )
+            return None
+        call_diag["global_processing_consent"] = True
         caller_name = _clean_name(call_state.get("caller_name"))
         caller_audio_sample = None
         if not caller_name:

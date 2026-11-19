@@ -559,6 +559,7 @@ async def serve_google_call(
         "translated_call_stage": None,
         "translation_requested": False,
         "translated_call_started": False,
+        "global_processing_consent": False,
         "recording_notice_played": False,
         "recording_consent": False,
     })
