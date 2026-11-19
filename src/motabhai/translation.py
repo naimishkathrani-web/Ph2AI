@@ -200,9 +200,22 @@ class TranslationCallManager:
             return None
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "collecting_number"
+        prefilled = {}
+        recent_transcript = call_state.get("last_caller_transcript", "")
+        if recent_transcript and call_diag.get("call_handoff_source") in {
+            "interim_transcription", "final_transcription",
+        }:
+            call_diag["call_details_extraction_attempted"] = True
+            try:
+                prefilled = await self._extract_text_call_details(client, recent_transcript)
+            except Exception as exc:
+                call_diag["call_details_extraction_error"] = type(exc).__name__[:48]
+                prefilled = {}
         pending_number = call_state.pop("pending_dial_number", None)
         if pending_number:
-            fields = {"phone_number": pending_number}
+            fields = {**prefilled, "phone_number": pending_number}
+        elif _normalize_spoken_number(prefilled.get("phone_number")):
+            fields = prefilled
         else:
             await self._say(
                 caller_leg, client,
@@ -227,7 +240,7 @@ class TranslationCallManager:
         call_diag["translated_call_stage"] = "number_accepted"
         recipient_language = _language_tag(fields.get("language"))
 
-        caller_name = _clean_name(call_state.get("caller_name"))
+        caller_name = _clean_name(call_state.get("caller_name")) or _clean_name(fields.get("caller_name"))
         if not caller_name:
             await self._say(caller_leg, client,
                             "What name should I use when I introduce you?")
@@ -394,6 +407,27 @@ class TranslationCallManager:
             model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
             contents=[types.Part.from_bytes(data=audio, mime_type="audio/pcm;rate=16000"), prompt],
             config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=140),
+        )
+        try:
+            value = json.loads(response.text or "{}")
+        except (TypeError, json.JSONDecodeError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    @staticmethod
+    async def _extract_text_call_details(client, transcript: str) -> dict:
+        from google.genai import types
+
+        prompt = (
+            "Extract any caller_name, recipient_name, phone_number, and recipient language explicitly stated "
+            "in this call request. Return JSON only. Convert spoken phone digits into ASCII digits. If the caller "
+            "says India followed by a ten-digit number, return those ten digits; retain 91 if spoken. "
+            "Do not guess or invent missing values; use empty strings when absent.\nRequest: " + transcript[:600]
+        )
+        response = await client.aio.models.generate_content(
+            model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
+            contents=[prompt],
+            config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=160),
         )
         try:
             value = json.loads(response.text or "{}")
