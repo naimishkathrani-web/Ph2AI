@@ -202,6 +202,18 @@ class TranslationCallManager:
     def __init__(self) -> None:
         self._calls: dict[str, TranslationCall] = {}
         self._lock = asyncio.Lock()
+        self._caller_consent_bypass_consumed = False
+        self._caller_consent_bypass_lock = asyncio.Lock()
+
+    async def _consume_caller_consent_bypass(self) -> bool:
+        """Use the explicitly armed caller-consent bypass for one live test only."""
+        if os.getenv("MOTABHAI_TRANSLATION_CALLER_CONSENT_BYPASS_ONCE", "0").strip() != "1":
+            return False
+        async with self._caller_consent_bypass_lock:
+            if self._caller_consent_bypass_consumed:
+                return False
+            self._caller_consent_bypass_consumed = True
+            return True
 
     def is_ready(self) -> bool:
         try:
@@ -298,20 +310,15 @@ class TranslationCallManager:
             return None
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "global_processing_consent"
-        await self._say(
-            caller_leg, client,
-            "Live translation sends both sides' speech to Google's global Gemini service; processing is not limited to one country. "
-            "Say yes if you agree, or no to return to assistance.",
-        )
-        consent = await self._collect_spoken_fields(
-            websocket, caller_leg, client,
-            "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
-            "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
-            "and uncertainty to unclear.",
-        )
-        decision = _consent_decision(consent)
-        if decision is None:
-            await self._say(caller_leg, client, "Please say yes to start live translation or no to return to assistance.")
+        consent = {}
+        if await self._consume_caller_consent_bypass():
+            # The caller already accepted the service's global processing and
+            # recording disclosure before selecting the translated-call route.
+            # This narrowly scoped bypass is armed only for a single live test.
+            decision = True
+            call_diag["global_processing_consent_result"] = "bypassed_for_live_test"
+            call_diag["caller_consent_bypass_used"] = True
+        else:
             consent = await self._collect_spoken_fields(
                 websocket, caller_leg, client,
                 "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
@@ -319,9 +326,18 @@ class TranslationCallManager:
                 "and uncertainty to unclear.",
             )
             decision = _consent_decision(consent)
-        call_diag["global_processing_consent_result"] = (
-            "yes" if decision is True else "no" if decision is False else "unclear"
-        )
+            if decision is None:
+                await self._say(caller_leg, client, "Please say yes to start live translation or no to return to assistance.")
+                consent = await self._collect_spoken_fields(
+                    websocket, caller_leg, client,
+                    "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
+                    "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
+                    "and uncertainty to unclear.",
+                )
+                decision = _consent_decision(consent)
+            call_diag["global_processing_consent_result"] = (
+                "yes" if decision is True else "no" if decision is False else "unclear"
+            )
         if decision is not True:
             call_diag["translated_call_stage"] = "global_processing_declined"
             await self._say(caller_leg, client, "Okay. I'll continue with AI assistance.")

@@ -1130,6 +1130,7 @@ async def serve_google_call(
             "translated_call_stage", "translated_call_started", "call_setup_error",
             "exotel_http_status", "exotel_error_code", "global_processing_consent",
             "global_processing_consent_result",
+            "caller_consent_bypass_used",
             "recording_consent", "live_session_opened", "turns_completed",
             "dtmf_events_received", "dtmf_terminators_received",
             "dtmf_digits_buffered", "dtmf_handoff",
