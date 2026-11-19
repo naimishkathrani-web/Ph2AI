@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from motabhai.translation import (
-    TranslationCallManager, _language_tag, _normalize_spoken_number,
+    TranslationCallManager, _exotel_caller_id, _language_tag, _normalize_spoken_number,
     _require_destination, _voice_name, _consent_decision, _caller_name_from_fields,
 )
 
@@ -72,6 +72,7 @@ def test_translation_uses_voice_presentation_without_changing_fallback():
 def test_spoken_phone_normalization_and_allowed_destination_countries(monkeypatch):
     _enable_test_config(monkeypatch)
     assert _normalize_spoken_number("91 91108 29693") == "+919110829693"
+    assert _exotel_caller_id("+919999900000") == "09999900000"
     config = TranslationCallManager._config()
     _require_destination("+919110829693", config)
     _require_destination("+14155550123", config)
@@ -242,7 +243,7 @@ def test_only_explicit_enabled_config_and_secure_stream_url_trigger_exotel(monke
     assert observed["url"].startswith("https://api.in.exotel.com/")
     assert observed["data"]["Record"] == "false"
     assert observed["data"]["From"] == "+919110829693"
-    assert observed["data"]["CallerId"] == "+919999900000"
+    assert observed["data"]["CallerId"] == "09999900000"
     assert observed["data"]["StreamUrl"].startswith("wss://ph2ai.example.test/voice/translated/")
     assert "https://" not in observed["data"]["StreamUrl"]
     assert "v" * 40 in observed["data"]["StreamUrl"]

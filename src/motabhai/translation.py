@@ -143,6 +143,16 @@ def _normalize_spoken_number(value) -> str | None:
     return normalize_e164("+" + digits) if digits else None
 
 
+def _exotel_caller_id(value: str) -> str:
+    """Format an Indian E.164 ExoPhone as the national caller ID Exotel expects."""
+    normalized = normalize_e164(value)
+    if not normalized:
+        raise RuntimeError("A valid Exotel caller ID is required")
+    if re.fullmatch(r"\+91\d{10}", normalized):
+        return "0" + normalized[3:]
+    return normalized
+
+
 def _require_destination(destination: str, config: dict) -> None:
     if not (re.fullmatch(r"\+91\d{10}", destination)
             or re.fullmatch(r"\+1[2-9]\d{9}", destination)):
@@ -933,7 +943,7 @@ class TranslationCallManager:
         url = f"https://{config['host']}/v1/Accounts/{quote(config['account'], safe='')}/Calls/connect"
         payload = {
             "From": target,
-            "CallerId": config["exophone"],
+            "CallerId": _exotel_caller_id(config["exophone"]),
             "StreamUrl": stream_url,
             "StreamType": "bidirectional",
             "Record": "false",
@@ -955,6 +965,15 @@ class TranslationCallManager:
                         code = provider_error.get("Code") or provider_error.get("ErrorCode")
                         if isinstance(code, (str, int)) and re.fullmatch(r"[A-Za-z0-9_-]{1,32}", str(code)):
                             call_diag["exotel_error_code"] = str(code)
+                        message = provider_error.get("Message") or provider_error.get("message")
+                        if isinstance(message, str):
+                            safe_message = " ".join(message.split())
+                            safe_message = re.sub(r"https?://\S+|wss?://\S+", "[url]", safe_message, flags=re.I)
+                            safe_message = re.sub(r"(?<!\w)\+?\d[\d\s().-]{6,}\d(?!\w)", "[number]", safe_message)
+                            safe_message = re.sub(r"\b[A-Za-z0-9_-]{32,}\b", "[token]", safe_message)
+                            safe_message = re.sub(r"[^A-Za-z0-9 _.,:;()'/-]", "", safe_message)
+                            if safe_message:
+                                call_diag["exotel_error_message"] = safe_message[:120]
                 except (ValueError, TypeError):
                     pass
             response.raise_for_status()
