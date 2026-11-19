@@ -399,6 +399,7 @@ async def _serve_live_conversation(
         async def receive_gemini():
             nonlocal output_resampler
             nonlocal input_final_at, first_reply_audio_seen, reply_started_at
+            intent_transcript = ""
             async for message in _receive_live_messages(session):
                 content = message.server_content
                 if content is None:
@@ -411,8 +412,12 @@ async def _serve_live_conversation(
                         call_diag.get("input_transcription_updates", 0) + 1
                     )
                     if translation_manager and translation_manager.is_ready():
-                        call_state["last_caller_transcript"] = interim.text[:500]
-                        if translation_manager.is_call_request(interim.text):
+                        intent_transcript = translation_manager.merge_intent_transcript(
+                            intent_transcript, interim.text,
+                        )
+                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                        call_state["last_caller_transcript"] = intent_transcript
+                        if translation_manager.is_call_request(intent_transcript):
                             call_diag["translation_requested"] = True
                             call_diag["call_handoff_source"] = "interim_transcription"
                             with contextlib.suppress(Exception):
@@ -424,11 +429,20 @@ async def _serve_live_conversation(
                     )
                     if content.input_transcription.finished:
                         transcript = content.input_transcription.text.strip()
+                        call_diag["final_input_transcriptions"] = (
+                            call_diag.get("final_input_transcriptions", 0) + 1
+                        )
+                        if translation_manager and translation_manager.is_ready():
+                            intent_transcript = translation_manager.merge_intent_transcript(
+                                intent_transcript, transcript,
+                            )
+                            call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                            transcript = intent_transcript
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
                         if translation_manager and translation_manager.is_ready():
-                            call_state["last_caller_transcript"] = transcript[:500]
+                            call_state["last_caller_transcript"] = transcript
                             if translation_manager.is_call_request(transcript):
                                 call_diag["translation_requested"] = True
                                 call_diag["call_handoff_source"] = "final_transcription"
@@ -460,6 +474,7 @@ async def _serve_live_conversation(
                             call_diag["audio_chunks_sent"] += 1
                             call_diag["audio_bytes_sent"] = leg.sent_bytes
                 if content.turn_complete:
+                    intent_transcript = ""
                     if reply_started_at is not None:
                         call_diag["last_live_turn_ms"] = int(
                             (asyncio.get_running_loop().time() - reply_started_at) * 1000
@@ -555,6 +570,8 @@ async def serve_google_call(
         "rate_limited_turns": 0, "backoff_turns": 0,
         "last_batch_segments": 0,
         "input_transcription_updates": 0,
+        "final_input_transcriptions": 0,
+        "intent_match_checks": 0,
         "dtmf_events_received": 0,
         "call_handoff_source": None,
         "translated_call_stage": None,
@@ -1047,6 +1064,7 @@ async def serve_google_call(
         safe_fields = (
             "duration_ms", "close_reason", "error_type", "google_error_code",
             "media_events_received", "input_transcription_updates",
+            "final_input_transcriptions", "intent_match_checks",
             "translation_requested", "call_handoff_source", "translation_ready",
             "translated_call_stage", "translated_call_started", "call_setup_error",
             "exotel_http_status", "exotel_error_code", "global_processing_consent",

@@ -157,6 +157,32 @@ class TranslationCallManager:
             return False
 
     @staticmethod
+    def merge_intent_transcript(previous: str, fragment: str) -> str:
+        """Join Gemini's rolling/segmented interim transcripts without duplicates."""
+        previous = " ".join(previous.split())
+        fragment = " ".join(fragment.split())
+        if not fragment:
+            return previous
+        if not previous:
+            return fragment[-500:]
+        old_fold, new_fold = previous.casefold(), fragment.casefold()
+        if old_fold in new_fold:
+            return fragment[-500:]
+        if new_fold in old_fold:
+            return previous[-500:]
+
+        old_words, new_words = previous.split(), fragment.split()
+        overlap = 0
+        for size in range(min(len(old_words), len(new_words), 16), 0, -1):
+            old_tail = [re.sub(r"\W+", "", word).casefold() for word in old_words[-size:]]
+            new_head = [re.sub(r"\W+", "", word).casefold() for word in new_words[:size]]
+            if old_tail == new_head:
+                overlap = size
+                break
+        merged = " ".join(old_words + new_words[overlap:])
+        return merged[-500:]
+
+    @staticmethod
     def is_call_request(text: str) -> bool:
         """Catch explicit requests to call a person so the assistant can hand off."""
         if not isinstance(text, str):

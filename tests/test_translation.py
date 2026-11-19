@@ -54,6 +54,15 @@ def test_call_request_detection_is_explicit_and_multilingual():
     assert not detect("Tell me about phone AI")
 
 
+def test_call_intent_matches_split_and_rolling_live_transcriptions():
+    merge = TranslationCallManager.merge_intent_transcript
+    joined = merge("I want to call", "my wife")
+    assert joined == "I want to call my wife"
+    assert TranslationCallManager.is_call_request(joined)
+    assert merge("I want to call my", "I want to call my wife") == "I want to call my wife"
+    assert merge("I want to talk to", "talk to my wife") == "I want to talk to my wife"
+
+
 def test_translation_uses_voice_presentation_without_changing_fallback():
     assert _voice_name("female") == "Kore"
     assert _voice_name("male") == "Puck"
