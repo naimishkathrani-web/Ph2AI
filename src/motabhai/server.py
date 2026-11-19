@@ -220,12 +220,16 @@ class ExotelLeg:
                     await asyncio.sleep(max(0, self._next_send - loop.time()))
                 packet = bytes(self._buffer[:size])
                 del self._buffer[:size]
-                await self.websocket.send_json({
-                    "event": "media", "stream_sid": self.stream_sid,
-                    "media": {"payload": base64.b64encode(packet).decode("ascii")},
-                })
-                self.sent_bytes += len(packet)
-                self._next_send = loop.time() + .2
+                try:
+                    await self.websocket.send_json({
+                        "event": "media", "stream_sid": self.stream_sid,
+                        "media": {"payload": base64.b64encode(packet).decode("ascii")},
+                    })
+                    self.sent_bytes += len(packet)
+                    self._next_send = loop.time() + .2
+                except Exception as exc:
+                    self.closed = True
+                    raise ConnectionError(f"Media leg send failed: {exc}") from exc
 
     async def close(self):
         if self.closed:

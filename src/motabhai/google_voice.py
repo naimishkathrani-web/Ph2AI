@@ -522,7 +522,7 @@ async def _receive_live_messages(session):
         if not turn_completed:
             return
 async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> bool:
-    """Consume and discard audio until the caller accepts by pressing 1."""
+    """Consume and discard audio until the caller accepts by pressing 1 or leaves by pressing 2."""
     while True:
         event = await websocket.receive_json()
         if not isinstance(event, dict):
@@ -539,6 +539,8 @@ async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> b
             digit = payload.get("digit", payload.get("digits")) if isinstance(payload, dict) else None
             if digit == "1":
                 return True
+            if digit == "2":
+                return False
             await play_greeting()
         elif kind not in ("connected", "mark"):
             raise ValueError("Unknown Exotel event before consent")
@@ -980,7 +982,6 @@ async def serve_google_call(
                     return
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
-                await play_post_consent_prompt()
                 await play_text(
                     "For AI assistance, press 1. To make a live translated call, press 2.",
                     "en", turn_epoch, allow_barge_in=False,

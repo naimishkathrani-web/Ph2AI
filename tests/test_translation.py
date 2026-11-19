@@ -626,3 +626,29 @@ def test_restore_test_flags_restores_when_bridge_not_started(monkeypatch):
     assert asyncio.run(manager._consume_caller_consent_bypass()) is True
     assert asyncio.run(manager._consume_recipient_keypad_test()) is True
     assert asyncio.run(manager._consume_test_destination()) == "+919110829693"
+
+
+def test_dial_tone_and_comfort_background_frames():
+    class AudioLeg:
+        sample_rate = 8000
+        sent = None
+
+        async def send_audio(self, pcm):
+            self.sent = pcm
+
+    leg = AudioLeg()
+    asyncio.run(TranslationCallManager._send_dial_tone_frame(leg))
+    assert leg.sent is not None
+    assert len(leg.sent) == 3200
+    assert any(leg.sent)
+
+    asyncio.run(TranslationCallManager._send_comfort_background_frame(leg, 0.1))
+    assert leg.sent is not None
+    assert len(leg.sent) == 3200
+    assert any(leg.sent)
+
+    asyncio.run(TranslationCallManager._send_comfort_background_frame(leg, 1.0))
+    assert leg.sent is not None
+    assert len(leg.sent) == 3200
+    assert not any(leg.sent)
+

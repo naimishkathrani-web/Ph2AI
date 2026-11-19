@@ -23,6 +23,7 @@ from urllib.parse import quote
 
 import httpx
 from fastapi import WebSocket, WebSocketDisconnect
+from starlette.websockets import WebSocketDisconnected
 
 from motabhai.audio import Resampler
 from motabhai.profiles import normalize_e164
@@ -130,6 +131,9 @@ def _normalize_spoken_number(value) -> str | None:
         digits = digits[2:]
     if len(digits) == 13 and digits.startswith("091"):
         digits = digits[1:]
+    # If entered French national format with country code (e.g. 33 06... or 33 07...):
+    if len(digits) >= 11 and digits.startswith("330"):
+        digits = "33" + digits[3:]
     # Exotel keypad entry has no plus key. Accept India-local mobile numbers,
     # 0-prefixed STD landlines, and 91-prefixed national numbers.
     if len(digits) == 11 and digits.startswith("0"):
@@ -155,10 +159,13 @@ def _exotel_caller_id(value: str) -> str:
 
 
 def _require_destination(destination: str, config: dict) -> None:
-    if not (re.fullmatch(r"\+91\d{10}", destination)
-            or re.fullmatch(r"\+1[2-9]\d{9}", destination)):
+    # Restrict outbound calls to India (+91) and +1 numbering plan
+    normalized = normalize_e164(destination)
+    if not normalized:
+        raise RuntimeError("A valid destination phone number with country code is required")
+    if not (re.fullmatch(r"\+91\d{10}", normalized) or re.fullmatch(r"\+1[2-9]\d{9}", normalized)):
         raise RuntimeError("Demo outbound calls are restricted to India and the +1 numbering plan")
-    if destination == normalize_e164(config["exophone"]):
+    if normalized == normalize_e164(config["exophone"]):
         raise RuntimeError("The Exotel number cannot be called as a destination")
 
 
@@ -303,6 +310,7 @@ class TranslationCall:
     recording_start_failed: asyncio.Event = field(default_factory=asyncio.Event)
     recipient_leg: ExotelLeg | None = None
     last_voice_at: dict[str, float] = field(default_factory=dict)
+    ai_speaking_until: dict[str, float] = field(default_factory=dict)
     cleanup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     diagnostics: dict = field(default_factory=lambda: {
         "audio_chunks_a_to_b": 0, "audio_chunks_b_to_a": 0,
@@ -468,42 +476,45 @@ class TranslationCallManager:
         else:
             await self._say(
                 caller_leg, client,
-                "Enter the destination number with its country code, then press pound. For India, use 91 followed by the ten-digit number.",
+                "Enter the destination ten-digit mobile number or standard Indian number, then press pound.",
             )
             digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
             destination = _normalize_spoken_number(digits)
         if not destination:
             call_diag["translated_call_stage"] = "number_not_recognized"
-            await self._say(caller_leg, client, "I didn't receive a valid number, so I didn't place the call.")
+            await self._say(caller_leg, client, "I didn't receive a valid number. Disconnecting.")
             return None
         try:
             _require_destination(destination, config)
-        except RuntimeError:
+        except RuntimeError as exc:
             call_diag["translated_call_stage"] = "destination_not_allowed"
-            await self._say(caller_leg, client, "That destination isn't available for this demo.")
+            await self._say(caller_leg, client, f"That destination is not supported. {str(exc)}")
             return None
 
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
         effective_caller_language = _language_tag(caller_language) or "en-IN"
+        default_target = os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR")
+        recipient_language = "fr-FR" if destination.startswith("+33") else default_target
         try:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
                 caller_language=effective_caller_language,
-                recipient_language=effective_caller_language,
+                recipient_language=recipient_language,
                 caller_name=caller_name, recipient_name="your contact",
-                recipient_language_override=None,
+                recipient_language_override=recipient_language,
                 caller_voice=None,
                 caller_leg=caller_leg, caller_websocket=websocket,
                 call_diag=call_diag,
             )
-        except RuntimeError:
+        except RuntimeError as exc:
             async with self._caller_consent_bypass_lock:
                 self._caller_consent_bypass_consumed = False
             async with self._test_destination_lock:
                 self._test_destination_consumed = False
             call_diag["translated_call_stage"] = "exotel_dial_failed"
-            await self._say(caller_leg, client, "I couldn't start that call. We can continue with assistance.")
+            error_detail = call_diag.get("exotel_error_message") or str(exc) or "Exotel dial failed"
+            await self._say(caller_leg, client, f"I couldn't start that call. {error_detail}. We can continue with assistance.")
             return None
         call_diag["translated_call_started"] = True
         call_diag["translated_call_stage"] = "exotel_dial_started"
@@ -1058,70 +1069,41 @@ class TranslationCallManager:
                         raise ProtocolError("Expected Exotel start event")
                     leg.start(event)
                     call.recipient_answered.set()
-                recipient_keypad_test = await self._consume_recipient_keypad_test()
-                if recipient_keypad_test:
-                    await self._say(
-                        leg, client,
-                        f"Hello, I am Ph2AI calling on behalf of {call.caller_name} to translate this call. Connecting you now.",
-                    )
-                    call.diagnostics["recipient_consent_method"] = "direct_test_connect"
-                    call.recipient_consented.set()
-                    try:
-                        await self._start_exotel_recording(call)
-                        call.diagnostics["recording_started_after_consent"] = True
-                    except Exception:
-                        call.recording_start_failed.set()
-                        call.diagnostics["recording_start_failed"] = True
-                        call.diagnostics["recording_started_after_consent"] = False
-                    recipient_language = call.caller_language or "en-IN"
-                    call.recipient_language = call.recipient_language_override or recipient_language
-                    call.recipient_voice = None
-                else:
-                    greeting = (
-                        f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
-                        "I can help translate your conversation. Exotel records this Ph2AI demonstration call. "
-                        "Your speech will be processed by Google's global Gemini service, and processing is not limited to one country. "
-                        "I will use a brief sample to detect your language and choose a matching translated voice. "
-                        "If you agree to recording and translation, please say yes. After you tell me your language, I will connect you with "
-                        f"{call.caller_name}. Otherwise, you can hang up."
-                    )
-                    await self._say(leg, client, greeting)
-                    consent = await self._collect_spoken_fields(
-                        websocket, leg, client,
-                        "Return JSON with consent true only if the person clearly agrees to Exotel recording "
-                        "and the disclosed global AI translation. Return false for no, uncertainty, or silence.",
-                    )
-                    if consent.get("consent") is not True:
-                        await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
-                        return
-                    try:
-                        await self._start_exotel_recording(call)
-                        call.diagnostics["recording_started_after_consent"] = True
-                    except Exception:
-                        call.recording_start_failed.set()
-                        call.diagnostics["recording_start_failed"] = True
-                        call.diagnostics["recording_started_after_consent"] = False
-                    call.recipient_consented.set()
-                    await self._say(leg, client,
-                                    "Thank you. Please say one sentence in the language you want to speak.")
-                    language_sample = await self._capture_spoken_audio(websocket, leg)
-                    if not isinstance(language_sample, bytes):
-                        language_sample = b""
-                    recipient_profile = await self._detect_speaker_profile(client, language_sample)
-                    recipient_language = recipient_profile.get("language")
-                    if not recipient_language:
-                        recipient_language = call.caller_language or "en-IN"
-                    call.recipient_language = call.recipient_language_override or recipient_language
-                    call.recipient_voice = _voice_name(recipient_profile.get("voice_presentation"))
+                # Recipient deterministic DTMF IVR consent
+                greeting = (
+                    f"Hello, I am Phone AI Assistant calling on behalf of {call.caller_name} to translate this call. "
+                    "Exotel records this demonstration call and your speech is processed by Google's global Gemini service. "
+                    "To agree and connect, press 1. To leave, press 2."
+                )
+                await self._say(leg, client, greeting)
+                choice = await self._collect_digits(websocket, leg, max_digits=1)
+                if choice != "1":
+                    await self._say(leg, client, "Okay. Goodbye.")
+                    return
+                try:
+                    await self._start_exotel_recording(call)
+                    call.diagnostics["recording_started_after_consent"] = True
+                except Exception:
+                    call.recording_start_failed.set()
+                    call.diagnostics["recording_start_failed"] = True
+                    call.diagnostics["recording_started_after_consent"] = False
+                call.recipient_consented.set()
+                call.diagnostics["recipient_consent_method"] = "dtmf"
+                default_target = os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR")
+                call.recipient_language = call.recipient_language_override or call.recipient_language or default_target
+                call.recipient_voice = None
             if call.closed.is_set():
                 return
             call.recipient_leg = leg
             call.ready.set()
             started = True
             await self._serve_audio(call, "recipient", websocket, leg, config)
-        except (WebSocketDisconnect, TimeoutError, ConnectionError, ProtocolError, ValueError):
-            pass
-        except Exception:
+        except (WebSocketDisconnect, WebSocketDisconnected, TimeoutError, ConnectionError, ProtocolError, ValueError) as exc:
+            print(f"[serve_recipient] Normal disconnect: {type(exc).__name__}: {exc}", flush=True)
+        except Exception as exc:
+            import traceback
+            print(f"[serve_recipient] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+            traceback.print_exc()
             call.diagnostics["translation_errors"] += 1
         finally:
             await leg.close()
@@ -1138,8 +1120,7 @@ class TranslationCallManager:
         try:
             deadline = asyncio.get_running_loop().time() + 120
             ring_cycle_started = asyncio.get_running_loop().time()
-            answer_notice_spoken = False
-            consent_notice_spoken = False
+            last_audio_frame_at = 0.0
             while not call.ready.is_set() and not call.closed.is_set():
                 if call.recording_start_failed.is_set():
                     # Recording is best-effort; do not disconnect.
@@ -1149,51 +1130,113 @@ class TranslationCallManager:
                 remaining = deadline - asyncio.get_running_loop().time()
                 if remaining <= 0:
                     await self._say(call.caller_leg, client,
-                                    "The recipient did not join and consent. This call is ending.")
+                                    "The recipient did not join or did not answer. This call is ending.")
                     return
-                try:
-                    event = await asyncio.wait_for(call.caller_websocket.receive_json(),
-                                                   min(0.25, remaining))
-                    if isinstance(event, dict):
-                        if event.get("event") == "stop":
-                            return
-                        if event.get("event") == "media":
-                            call.caller_leg.media(event)  # discard while the recipient is screened
-                except TimeoutError:
-                    pass
                 now = asyncio.get_running_loop().time()
-                if not call.ready.is_set():
-                    await self._send_ringback_frame(call.caller_leg, now - ring_cycle_started)
+                elapsed = now - ring_cycle_started
+
+                # Send one 200ms audio frame every 0.20s without flooding or starving the socket
+                if now - last_audio_frame_at >= 0.20 and not call.ready.is_set():
+                    last_audio_frame_at = now
+                    if call.recipient_answered.is_set():
+                        # Recipient has picked up, screening/consent underway - play soft comfort audio
+                        await self._send_comfort_background_frame(call.caller_leg, elapsed)
+                    elif elapsed < 1.2:
+                        # First 1.2 seconds: audible dial tone indicating dialing started
+                        await self._send_dial_tone_frame(call.caller_leg)
+                    else:
+                        # Ringing cadence until recipient answers
+                        await self._send_ringback_frame(call.caller_leg, elapsed - 1.2)
+
+                # Drain all pending events from caller websocket to prevent buffer accumulation
+                drained_any = False
+                while True:
+                    try:
+                        event = await asyncio.wait_for(call.caller_websocket.receive_json(), 0.02)
+                        drained_any = True
+                        if isinstance(event, dict):
+                            if event.get("event") == "stop":
+                                return
+                            if event.get("event") == "media":
+                                call.caller_leg.media(event)  # discard while the recipient is screened
+                    except TimeoutError:
+                        break
+
+                if not drained_any:
+                    await asyncio.sleep(0.02)
+
             if call.closed.is_set():
                 return
-            await self._say(
-                call.caller_leg, client,
-                "The translated call is connected. You can start speaking now.",
-            )
+
+            # Non-blocking soft connection chime (150ms 880Hz tone) so caller knows the bridge is connected
+            with contextlib.suppress(Exception):
+                rate = call.caller_leg.sample_rate
+                chime_samples = bytearray()
+                chime_len = int(rate * 0.15)
+                for i in range(chime_len):
+                    val = 3500 * math.sin(2 * math.pi * 880 * i / rate)
+                    chime_samples.extend(struct.pack("<h", int(val)))
+                await call.caller_leg.send_audio(bytes(chime_samples))
+
             await self._serve_audio(
                 call, "caller", call.caller_websocket, call.caller_leg,
                 self._config(),
             )
-        except (WebSocketDisconnect, TimeoutError, ConnectionError, ProtocolError, ValueError):
-            pass
-        except Exception:
+        except (WebSocketDisconnect, WebSocketDisconnected, TimeoutError, ConnectionError, ProtocolError, ValueError) as exc:
+            print(f"[serve_caller] Normal disconnect: {type(exc).__name__}: {exc}", flush=True)
+        except Exception as exc:
+            import traceback
+            print(f"[serve_caller] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
+            traceback.print_exc()
             call.diagnostics["translation_errors"] += 1
         finally:
             await self._finish(call, reason="caller_end", started=call.ready.is_set())
 
     @staticmethod
-    async def _send_ringback_frame(leg, elapsed: float):
-        """Send a familiar ringback cadence while Exotel screens the recipient."""
+    async def _send_dial_tone_frame(leg):
+        """Send standard continuous dial tone (350 Hz + 440 Hz) while dialing begins."""
         rate = leg.sample_rate
         samples = bytearray()
         frame_count = int(rate * 0.2)
-        ring_on = elapsed % 3.0 < 1.0
         for index in range(frame_count):
-            value = int(900 * math.sin(2 * math.pi * 400 * index / rate)) if ring_on else 0
+            val1 = 5500 * math.sin(2 * math.pi * 350 * index / rate)
+            val2 = 5500 * math.sin(2 * math.pi * 440 * index / rate)
+            samples.extend(struct.pack("<h", int(val1 + val2)))
+        await leg.send_audio(bytes(samples))
+
+    @staticmethod
+    async def _send_ringback_frame(leg, elapsed: float):
+        """Send a familiar ringback cadence (400 Hz tone) while waiting for answer."""
+        rate = leg.sample_rate
+        samples = bytearray()
+        frame_count = int(rate * 0.2)
+        # Ringback cadence: 1.0 second on, 2.0 seconds off (3.0s cycle)
+        ring_on = (elapsed % 3.0) < 1.0
+        for index in range(frame_count):
+            value = int(9500 * math.sin(2 * math.pi * 400 * index / rate)) if ring_on else 0
+            samples.extend(struct.pack("<h", value))
+        await leg.send_audio(bytes(samples))
+
+    @staticmethod
+    async def _send_comfort_background_frame(leg, elapsed: float):
+        """Send a soft background comfort tone cadence so caller knows call is active."""
+        rate = leg.sample_rate
+        samples = bytearray()
+        frame_count = int(rate * 0.2)
+        # Gentle dual-tone chime: 523Hz (C5) and 659Hz (E5) briefly every 3.5 seconds
+        chime_on = (elapsed % 3.5) < 0.35
+        for index in range(frame_count):
+            if chime_on:
+                val1 = 1800 * math.sin(2 * math.pi * 523 * index / rate)
+                val2 = 1800 * math.sin(2 * math.pi * 659 * index / rate)
+                value = int(val1 + val2)
+            else:
+                value = 0
             samples.extend(struct.pack("<h", value))
         await leg.send_audio(bytes(samples))
 
     async def _serve_audio(self, call, side, websocket, source_leg, config):
+        import audioop
         from motabhai.server import ProtocolError
         from google import genai
         from google.genai import types
@@ -1211,7 +1254,7 @@ class TranslationCallManager:
             "response_modalities": ["AUDIO"],
             "translation_config": types.TranslationConfig(
                 target_language_code=language_code,
-                echo_target_language=False,
+                echo_target_language=True,
             ),
         }
         if speaker_voice:
@@ -1233,6 +1276,27 @@ class TranslationCallManager:
         except ImportError:
             voice_activity = None
 
+        audio_queue = asyncio.Queue(maxsize=150)
+
+        async def audio_sender_worker():
+            """Continuously send audio to target_leg from queue without blocking websocket receives."""
+            try:
+                while not call.closed.is_set():
+                    try:
+                        pcm_packet = await asyncio.wait_for(audio_queue.get(), timeout=0.2)
+                    except TimeoutError:
+                        continue
+                    if pcm_packet is None or call.closed.is_set():
+                        break
+                    try:
+                        await target_leg.send_audio(pcm_packet)
+                    except (WebSocketDisconnect, WebSocketDisconnected, ConnectionError):
+                        break
+                    except Exception:
+                        break
+            except asyncio.CancelledError:
+                pass
+
         async def send_source_audio(session):
             while not call.closed.is_set():
                 event = await websocket.receive_json()
@@ -1245,7 +1309,17 @@ class TranslationCallManager:
                     continue
                 if kind != "media":
                     raise ProtocolError("Unexpected Exotel event")
-                partial.extend(input_resampler.convert(source_leg.media(event)))
+
+                raw_media = source_leg.media(event)
+                now = asyncio.get_running_loop().time()
+
+                # Backend Mute Gate:
+                # If AI is actively delivering translation to this side's ear, mute this side's microphone
+                # input to Gemini so AI speech isn't picked up and translated back (prevents feedback loops).
+                if now < call.ai_speaking_until.get(side, 0.0):
+                    continue
+
+                partial.extend(input_resampler.convert(raw_media))
                 while len(partial) >= frame_size:
                     chunk = bytes(partial[:frame_size])
                     del partial[:frame_size]
@@ -1265,27 +1339,26 @@ class TranslationCallManager:
                         continue
                     pcm = output_resampler.convert(part.inline_data.data)
                     now = asyncio.get_running_loop().time()
-                    target_is_speaking = now - call.last_voice_at.get(target_side, 0.0) < 0.55
-                    if target_is_speaking:
-                        deferred_translation.extend(pcm)
-                        max_deferred = target_leg.sample_rate * 2 * 4
-                        if len(deferred_translation) > max_deferred:
-                            deferred_translation.clear()
-                            call.diagnostics["overlap_audio_dropped"] = (
-                                call.diagnostics.get("overlap_audio_dropped", 0) + 1
-                            )
-                        continue
-                    if deferred_translation:
-                        await target_leg.send_audio(bytes(deferred_translation))
-                        deferred_translation.clear()
-                    await target_leg.send_audio(pcm)
+
+                    # Mark AI as speaking into target_leg for duration of translated audio + 0.4s guard
+                    chunk_duration = len(pcm) / (target_leg.sample_rate * 2)
+                    call.ai_speaking_until[target_side] = max(
+                        call.ai_speaking_until.get(target_side, 0.0),
+                        now + chunk_duration + 0.40,
+                    )
+
+                    if not audio_queue.full() and not call.closed.is_set():
+                        audio_queue.put_nowait(pcm)
                     key = "audio_chunks_a_to_b" if side == "caller" else "audio_chunks_b_to_a"
                     call.diagnostics[key] += 1
 
+        sender_worker_task = asyncio.create_task(audio_sender_worker())
         try:
+            print(f"[_serve_audio:{side}] Connecting to Gemini Live model {config['model']} for {language_code}...", flush=True)
             async with live_client.aio.live.connect(
                 model=config["model"], config=live_config
             ) as session:
+                print(f"[_serve_audio:{side}] Connected to Gemini Live session", flush=True)
                 sender = asyncio.create_task(send_source_audio(session))
                 receiver = asyncio.create_task(receive_translation(session))
                 try:
@@ -1299,7 +1372,18 @@ class TranslationCallManager:
                         if not task.done():
                             task.cancel()
                     await asyncio.gather(sender, receiver, return_exceptions=True)
+        except (WebSocketDisconnect, WebSocketDisconnected, ConnectionError) as exc:
+            print(f"[_serve_audio:{side}] Normal disconnect: {type(exc).__name__}: {exc}", flush=True)
+            raise
+        except Exception as exc:
+            import traceback
+            print(f"[_serve_audio:{side}] Gemini live error: {type(exc).__name__}: {exc}", flush=True)
+            traceback.print_exc()
+            raise
         finally:
+            sender_worker_task.cancel()
+            with contextlib.suppress(Exception):
+                await sender_worker_task
             with contextlib.suppress(Exception):
                 await live_client.aio.aclose()
 
