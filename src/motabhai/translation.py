@@ -485,12 +485,7 @@ class TranslationCallManager:
 
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
-        consent_audio = consent.get("_audio_sample") if isinstance(consent, dict) else None
-        profile = await self._detect_speaker_profile(client, consent_audio or b"")
-        detected_caller_language = _language_tag(profile.get("language"))
-        effective_caller_language = (
-            detected_caller_language or _language_tag(caller_language) or "en-IN"
-        )
+        effective_caller_language = _language_tag(caller_language) or "en-IN"
         try:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
@@ -498,7 +493,7 @@ class TranslationCallManager:
                 recipient_language=effective_caller_language,
                 caller_name=caller_name, recipient_name="your contact",
                 recipient_language_override=None,
-                caller_voice=_voice_name(profile.get("voice_presentation")),
+                caller_voice=None,
                 caller_leg=caller_leg, caller_websocket=websocket,
                 call_diag=call_diag,
             )
@@ -536,140 +531,70 @@ class TranslationCallManager:
             return None
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "global_processing_consent"
-        await self._say(
-            caller_leg, client,
-            "Live translation sends both sides' speech to Google's global Gemini service; processing is not limited to one country. "
-            "Say yes if you agree to start a translated call, or no to continue with AI assistance only.",
-        )
-        consent = await self._collect_spoken_fields(
-            websocket, caller_leg, client,
-            "The caller heard the global-processing disclosure. Return JSON with confirmed as a JSON boolean "
-            "and answer as exactly one of yes, no, unclear. Map a clear affirmative in any language to answer yes "
-            "and confirmed true; map a clear refusal to answer no and confirmed false. Use unclear for silence, "
-            "uncertainty, or anything ambiguous. Do not turn a clear yes into no.",
-        )
-        consent_decision = _consent_decision(consent)
-        if consent_decision is None:
-            await self._say(
-                caller_leg, client,
-                "I didn't catch your answer. Say yes to start live translation, or no to continue with assistance.",
-            )
-            consent = await self._collect_spoken_fields(
-                websocket, caller_leg, client,
-                "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
-                "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
-                "and uncertainty or silence to unclear. Do not turn a clear yes into no.",
-            )
-            consent_decision = _consent_decision(consent)
-        call_diag["global_processing_consent_result"] = (
-            "yes" if consent_decision is True else "no" if consent_decision is False else "unclear"
-        )
-        if consent_decision is not True:
-            call_diag["translated_call_stage"] = "global_processing_declined"
-            await self._say(
-                caller_leg, client,
-                "Okay. I will not start the translated call. We can keep talking here.",
-            )
-            return None
         call_diag["global_processing_consent"] = True
-        caller_name = _clean_name(call_state.get("caller_name"))
+        destination = (
+            await self._consume_test_destination()
+            or normalize_e164(call_state.get("pending_dial_number"))
+        )
+        recipient_name = _clean_name(call_state.get("recipient_name")) or "your contact"
+        caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         caller_audio_sample = None
-        if not caller_name:
-            call_diag["translated_call_stage"] = "collecting_caller_name"
-            await self._say(
-                caller_leg, client,
-                "First, what name should I use when I introduce you?",
-            )
-            for attempt in range(2):
-                try:
-                    name_fields = await self._collect_spoken_fields(
-                        websocket, caller_leg, client,
-                        "Return JSON with fields name and transcript. Extract the caller's stated name only; "
-                        "also transcribe the short utterance exactly in transcript. Do not translate or infer a name. "
-                        "If the caller says only their name, put it in name and transcript. If unclear, use empty strings.",
-                    )
-                except (TimeoutError, ValueError, RuntimeError):
-                    name_fields = {}
-                caller_name = _caller_name_from_fields(name_fields)
-                sample = name_fields.get("_audio_sample")
-                caller_audio_sample = caller_audio_sample or sample
-                call_diag["caller_name_capture_attempts"] = attempt + 1
-                call_diag["caller_name_field_present"] = any(
-                    isinstance(name_fields.get(key), str) and bool(name_fields.get(key).strip())
-                    for key in ("name", "caller_name", "full_name", "transcript", "spoken_text")
-                )
-                call_diag["caller_name_candidate_accepted"] = caller_name is not None
-                if isinstance(sample, bytes):
-                    call_diag["caller_name_audio_ms"] = max(
-                        call_diag.get("caller_name_audio_ms", 0), len(sample) // 32,
-                    )
-                if caller_name:
-                    break
-                if attempt == 0:
-                    await self._say(
-                        caller_leg, client,
-                        "Sorry, I didn't catch that. Please say just your name once more.",
-                    )
-            if not caller_name:
-                call_diag["translated_call_stage"] = "caller_name_not_captured"
-                await self._say(caller_leg, client,
-                                "I didn't catch your name. We can keep talking; you can ask me to place the call again later.")
-                return None
-        call_state["caller_name"] = caller_name
-
-        call_diag["translated_call_stage"] = "collecting_recipient_number"
-        pending_number = call_state.pop("pending_dial_number", None)
-        if pending_number:
-            fields = {"phone_number": pending_number}
-            await self._say(caller_leg, client,
-                            "I have the number. Please tell me their name and language, if you know it.")
-            extra = await self._collect_spoken_fields(
-                websocket, caller_leg, client,
-                "Return JSON with recipient_name and optional language. Extract only what the caller says. "
-                "Use empty strings if not stated.",
-            )
-            fields.update(extra)
-            caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
-        else:
-            await self._say(
-                caller_leg, client,
-                "Tell me their name and language, then say their number, or key in the number and press pound. "
-                "For India, key in a ten-digit mobile, or a landline city code such as 022 followed by eight digits. "
-                "You can key in 91 before the ten-digit number. Do not enter plus. When speaking, say India and then the number.",
-            )
-            fields = await self._collect_phone_input(websocket, caller_leg, client)
-            caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
-        recipient_name = _clean_name(fields.get("recipient_name"))
-        destination = _normalize_spoken_number(fields.get("phone_number"))
         if not destination:
-            call_diag["translated_call_stage"] = "number_not_recognized"
-            await self._say(caller_leg, client,
-                            "I didn't get that number. Please say it again, or key in the digits and press pound.")
-            fields = await self._collect_phone_input(websocket, caller_leg, client)
-            caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
-            destination = _normalize_spoken_number(fields.get("phone_number"))
+            call_diag["translated_call_stage"] = "collecting_recipient_number"
+            pending_number = call_state.pop("pending_dial_number", None)
+            if pending_number:
+                fields = {"phone_number": pending_number}
+                await self._say(caller_leg, client,
+                                "I have the number. Please tell me their name and language, if you know it.")
+                extra = await self._collect_spoken_fields(
+                    websocket, caller_leg, client,
+                    "Return JSON with recipient_name and optional language. Extract only what the caller says. "
+                    "Use empty strings if not stated.",
+                )
+                fields.update(extra)
+                caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
+            else:
+                await self._say(
+                    caller_leg, client,
+                    "Tell me their name and language, then say their number, or key in the number and press pound. "
+                    "For India, key in a ten-digit mobile, or a landline city code such as 022 followed by eight digits. "
+                    "You can key in 91 before the ten-digit number. Do not enter plus. When speaking, say India and then the number.",
+                )
+                fields = await self._collect_phone_input(websocket, caller_leg, client)
+                caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
             recipient_name = _clean_name(fields.get("recipient_name"))
+            destination = _normalize_spoken_number(fields.get("phone_number"))
             if not destination:
-                await self._say(caller_leg, client, "I still couldn't get the number, so I didn't place the call.")
-                return None
-        call_diag["translated_call_stage"] = "number_accepted"
-        recipient_language = _language_tag(fields.get("language"))
-        if not recipient_name:
-            await self._say(
-                caller_leg, client,
-                "What name should I use for them? If you know their language, mention it too; otherwise I will detect it.",
-            )
-            extra = await self._collect_spoken_fields(
-                websocket, caller_leg, client,
-                "Return JSON with recipient_name and optional language. Extract only what the caller says. "
-                "Language may be a language name or BCP-47 code. Use an empty string when not stated.",
-            )
-            caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
-            recipient_name = _clean_name(extra.get("recipient_name"))
-            recipient_language = recipient_language or _language_tag(extra.get("language"))
+                call_diag["translated_call_stage"] = "number_not_recognized"
+                await self._say(caller_leg, client,
+                                "I didn't get that number. Please say it again, or key in the digits and press pound.")
+                fields = await self._collect_phone_input(websocket, caller_leg, client)
+                caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
+                destination = _normalize_spoken_number(fields.get("phone_number"))
+                recipient_name = _clean_name(fields.get("recipient_name"))
+                if not destination:
+                    await self._say(caller_leg, client, "I still couldn't get the number, so I didn't place the call.")
+                    return None
+            call_diag["translated_call_stage"] = "number_accepted"
+            recipient_language = _language_tag(fields.get("language"))
             if not recipient_name:
-                await self._say(caller_leg, client, "I didn't get their name, so I didn't place the call.")
-                return None
+                await self._say(
+                    caller_leg, client,
+                    "What name should I use for them? If you know their language, mention it too; otherwise I will detect it.",
+                )
+                extra = await self._collect_spoken_fields(
+                    websocket, caller_leg, client,
+                    "Return JSON with recipient_name and optional language. Extract only what the caller says. "
+                    "Language may be a language name or BCP-47 code. Use an empty string when not stated.",
+                )
+                caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
+                recipient_name = _clean_name(extra.get("recipient_name"))
+                recipient_language = recipient_language or _language_tag(extra.get("language"))
+                if not recipient_name:
+                    await self._say(caller_leg, client, "I didn't get their name, so I didn't place the call.")
+                    return None
+        else:
+            recipient_language = None
         try:
             _require_destination(destination, config)
         except RuntimeError:

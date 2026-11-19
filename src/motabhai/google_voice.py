@@ -1005,6 +1005,11 @@ async def serve_google_call(
                         await translation_manager.serve_caller(call_id, client)
                         return
                     call_diag["translation_requested"] = False
+                else:
+                    await play_text(
+                        "How can I assist you today?",
+                        "en", turn_epoch, allow_barge_in=True,
+                    )
 
                 profile = await profile_store.load(caller_phone) if profile_store else None
                 if profile:
