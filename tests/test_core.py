@@ -14,6 +14,7 @@ from motabhai.google_voice import (
     _phone_greeting_audio,
     _post_consent_prompt_audio,
     _receive_live_messages,
+    _wait_for_service_choice,
     _voice_preference_from_transcript,
 )
 from motabhai.translation import TranslationCallManager, _language_tag, _normalize_spoken_number
@@ -135,6 +136,19 @@ def test_translated_call_accepts_ten_digit_dtmf_without_plus():
     ))
     assert details["phone_number"] == "7016899689"
     assert _normalize_spoken_number(details["phone_number"]) == "+917016899689"
+
+
+def test_service_router_selects_assistance_or_translation_by_keypad():
+    class DtmfSocket:
+        def __init__(self, digit):
+            self.events = iter([{"event": "dtmf", "dtmf": {"digit": digit}}])
+
+        async def receive_json(self):
+            return next(self.events)
+
+    leg = SimpleNamespace(media=lambda _event: b"")
+    assert asyncio.run(_wait_for_service_choice(DtmfSocket("1"), leg)) == "assistance"
+    assert asyncio.run(_wait_for_service_choice(DtmfSocket("2"), leg)) == "translated_call"
 
 
 def test_live_receiver_stays_open_across_multiple_model_turns():

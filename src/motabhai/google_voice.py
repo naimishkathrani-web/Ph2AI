@@ -544,6 +544,37 @@ async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> b
             raise ValueError("Unknown Exotel event before consent")
 
 
+async def _wait_for_service_choice(websocket: WebSocket, leg, *, timeout: float = 10.0) -> str:
+    """Choose the service before starting assistance or translated calling."""
+    from motabhai.server import ProtocolError
+
+    try:
+        async with asyncio.timeout(timeout):
+            while True:
+                event = await websocket.receive_json()
+                if not isinstance(event, dict):
+                    raise ProtocolError("Invalid Exotel event")
+                kind = event.get("event")
+                if kind == "stop":
+                    raise WebSocketDisconnect(code=1000)
+                if kind == "media":
+                    leg.media(event)
+                    continue
+                if kind == "dtmf":
+                    info = event.get("dtmf")
+                    digit = info.get("digit") if isinstance(info, dict) else None
+                    if digit == "1":
+                        return "assistance"
+                    if digit == "2":
+                        return "translated_call"
+                    continue
+                if kind in ("connected", "mark"):
+                    continue
+                raise ProtocolError("Unexpected event while selecting service")
+    except TimeoutError:
+        return "assistance"
+
+
 async def serve_google_call(
     websocket: WebSocket, settings, call_diag: dict, _voice_engine=None,
     translation_manager=None,
@@ -950,6 +981,31 @@ async def serve_google_call(
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
                 await play_post_consent_prompt()
+                await play_text(
+                    "For AI assistance, press 1. To make a live translated call, press 2.",
+                    "en", turn_epoch, allow_barge_in=False,
+                )
+                service_choice = await _wait_for_service_choice(websocket, leg)
+                call_diag["selected_service"] = service_choice
+                if service_choice == "translated_call":
+                    call_diag["translation_requested"] = True
+                    call_diag["call_handoff_source"] = "service_menu"
+                    try:
+                        call_id = await translation_manager.start_keypad_demo(
+                            websocket, leg, caller_phone=caller_phone,
+                            caller_language=call_state.get("preferred_language") or "en-IN",
+                            client=client, call_diag=call_diag, call_state=call_state,
+                        ) if translation_manager else None
+                    except WebSocketDisconnect:
+                        raise
+                    except Exception as exc:
+                        call_diag["call_setup_error"] = type(exc).__name__[:48]
+                        call_id = None
+                    if call_id:
+                        await translation_manager.serve_caller(call_id, client)
+                        return
+                    call_diag["translation_requested"] = False
+
                 profile = await profile_store.load(caller_phone) if profile_store else None
                 if profile:
                     call_state.update({
@@ -1079,6 +1135,7 @@ async def serve_google_call(
             "dtmf_digits_buffered", "dtmf_handoff",
             "caller_name_capture_attempts", "caller_name_audio_ms",
             "caller_name_field_present", "caller_name_candidate_accepted",
+            "selected_service",
         )
         trace = {key: call_diag[key] for key in safe_fields if key in call_diag}
         print(json.dumps({"event": "ph2ai_call_trace", **trace}, separators=(",", ":")), flush=True)

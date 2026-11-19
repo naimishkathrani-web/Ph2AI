@@ -278,6 +278,101 @@ class TranslationCallManager:
         )
         return any(re.search(pattern, normalized) for pattern in patterns)
 
+    async def start_keypad_demo(
+        self, websocket: WebSocket, caller_leg: ExotelLeg, *, caller_phone: str | None,
+        caller_language: str, client, call_diag: dict, call_state: dict,
+    ) -> str | None:
+        """Dial a keypad-entered number without caller-name/language interviews."""
+        try:
+            config = self._config()
+        except RuntimeError:
+            call_diag["translation_ready"] = False
+            await self._say(caller_leg, client,
+                            "Translated calling is not enabled for this line. I can still help with questions.")
+            return None
+        source = normalize_e164(caller_phone)
+        if (not source or
+                (not config["allow_all_callers"] and source not in config["caller_allowlist"])):
+            call_diag["translation_ready"] = False
+            await self._say(caller_leg, client, "I can't start a translated call from this phone.")
+            return None
+        call_diag["translation_ready"] = True
+        call_diag["translated_call_stage"] = "global_processing_consent"
+        await self._say(
+            caller_leg, client,
+            "Live translation sends both sides' speech to Google's global Gemini service; processing is not limited to one country. "
+            "Say yes if you agree, or no to return to assistance.",
+        )
+        consent = await self._collect_spoken_fields(
+            websocket, caller_leg, client,
+            "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
+            "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
+            "and uncertainty to unclear.",
+        )
+        decision = _consent_decision(consent)
+        if decision is None:
+            await self._say(caller_leg, client, "Please say yes to start live translation or no to return to assistance.")
+            consent = await self._collect_spoken_fields(
+                websocket, caller_leg, client,
+                "Return JSON with confirmed as a JSON boolean and answer exactly yes, no, or unclear. "
+                "Map only a clear affirmative in any language to yes/true, a clear refusal to no/false, "
+                "and uncertainty to unclear.",
+            )
+            decision = _consent_decision(consent)
+        call_diag["global_processing_consent_result"] = (
+            "yes" if decision is True else "no" if decision is False else "unclear"
+        )
+        if decision is not True:
+            call_diag["translated_call_stage"] = "global_processing_declined"
+            await self._say(caller_leg, client, "Okay. I'll continue with AI assistance.")
+            return None
+        call_diag["global_processing_consent"] = True
+        call_diag["translated_call_stage"] = "collecting_recipient_number"
+        await self._say(
+            caller_leg, client,
+            "Enter the destination number with its country code, then press pound. For India, use 91 followed by the ten-digit number.",
+        )
+        digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
+        destination = _normalize_spoken_number(digits)
+        if not destination:
+            call_diag["translated_call_stage"] = "number_not_recognized"
+            await self._say(caller_leg, client, "I didn't receive a valid number, so I didn't place the call.")
+            return None
+        try:
+            _require_destination(destination, config)
+        except RuntimeError:
+            call_diag["translated_call_stage"] = "destination_not_allowed"
+            await self._say(caller_leg, client, "That destination isn't available for this demo.")
+            return None
+
+        caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
+        call_diag["translated_call_stage"] = "starting_exotel_dial"
+        consent_audio = consent.get("_audio_sample") if isinstance(consent, dict) else None
+        profile = await self._detect_speaker_profile(client, consent_audio or b"")
+        detected_caller_language = _language_tag(profile.get("language"))
+        effective_caller_language = (
+            detected_caller_language or _language_tag(caller_language) or "en-IN"
+        )
+        try:
+            call_id = await self.start_from_caller(
+                caller_phone=caller_phone, destination=destination,
+                caller_language=effective_caller_language,
+                recipient_language=effective_caller_language,
+                caller_name=caller_name, recipient_name="your contact",
+                recipient_language_override=None,
+                caller_voice=_voice_name(profile.get("voice_presentation")),
+                caller_leg=caller_leg, caller_websocket=websocket,
+                call_diag=call_diag,
+            )
+        except RuntimeError:
+            call_diag["translated_call_stage"] = "exotel_dial_failed"
+            await self._say(caller_leg, client, "I couldn't start that call. We can continue with assistance.")
+            return None
+        call_diag["translated_call_started"] = True
+        call_diag["translated_call_stage"] = "exotel_dial_started"
+        await self._say(caller_leg, client, "Calling now. Please hold while I connect you.")
+        return call_id
+
     async def collect_and_start(
         self, websocket: WebSocket, caller_leg: ExotelLeg, *, caller_phone: str | None,
         caller_language: str, client, call_diag: dict, call_state: dict,
