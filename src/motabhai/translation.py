@@ -204,6 +204,8 @@ class TranslationCallManager:
         self._lock = asyncio.Lock()
         self._caller_consent_bypass_consumed = False
         self._caller_consent_bypass_lock = asyncio.Lock()
+        self._no_recording_test_consumed = False
+        self._no_recording_test_lock = asyncio.Lock()
 
     async def _consume_caller_consent_bypass(self) -> bool:
         """Use the explicitly armed caller-consent bypass for one live test only."""
@@ -213,6 +215,16 @@ class TranslationCallManager:
             if self._caller_consent_bypass_consumed:
                 return False
             self._caller_consent_bypass_consumed = True
+            return True
+
+    async def _consume_no_recording_test(self) -> bool:
+        """Use the no-recording recipient flow for one explicitly armed test call."""
+        if os.getenv("MOTABHAI_TRANSLATION_NO_RECORDING_TEST_ONCE", "0").strip() != "1":
+            return False
+        async with self._no_recording_test_lock:
+            if self._no_recording_test_consumed:
+                return False
+            self._no_recording_test_consumed = True
             return True
 
     def is_ready(self) -> bool:
@@ -995,34 +1007,49 @@ class TranslationCallManager:
                         raise ProtocolError("Expected Exotel start event")
                     leg.start(event)
                     call.recipient_answered.set()
-                greeting = (
-                    f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
-                    "I can help translate your conversation. Exotel records this Ph2AI demonstration call. "
-                    "Your speech will be processed by Google's global Gemini service, and processing is not limited to one country. "
-                    "I will use a brief sample to detect your language and choose a matching translated voice. "
-                    "If you agree to recording and translation, please say yes. After you tell me your language, I will connect you with "
-                    f"{call.caller_name}. Otherwise, you can hang up."
-                )
-                await self._say(leg, client, greeting)
-                consent = await self._collect_spoken_fields(
-                    websocket, leg, client,
-                    "Return JSON with consent true only if the person clearly agrees to Exotel recording "
-                    "and the disclosed global AI translation. Return false for no, uncertainty, or silence.",
-                )
-                if consent.get("consent") is not True:
-                    await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
-                    return
-                try:
-                    await self._start_exotel_recording(call)
-                except Exception:
-                    call.recording_start_failed.set()
-                    call.diagnostics["recording_start_failed"] = True
+                no_recording_test = await self._consume_no_recording_test()
+                if no_recording_test:
                     await self._say(
                         leg, client,
-                        "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
+                        f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
+                        "This one-time test call will not be recorded. Your speech will be streamed to Google's global Gemini service for live translation; processing is not limited to one country. "
+                        "To join the translated call, press 1. Otherwise, hang up.",
                     )
-                    return
-                call.diagnostics["recording_started_after_consent"] = True
+                    join_digit = await self._collect_digits(websocket, leg, max_digits=1)
+                    if join_digit != "1":
+                        await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
+                        return
+                    call.diagnostics["recording_skipped_for_test"] = True
+                    call.diagnostics["recipient_consent_method"] = "dtmf"
+                else:
+                    greeting = (
+                        f"Hello, I'm Ph2AI, calling on behalf of {call.caller_name}. "
+                        "I can help translate your conversation. Exotel records this Ph2AI demonstration call. "
+                        "Your speech will be processed by Google's global Gemini service, and processing is not limited to one country. "
+                        "I will use a brief sample to detect your language and choose a matching translated voice. "
+                        "If you agree to recording and translation, please say yes. After you tell me your language, I will connect you with "
+                        f"{call.caller_name}. Otherwise, you can hang up."
+                    )
+                    await self._say(leg, client, greeting)
+                    consent = await self._collect_spoken_fields(
+                        websocket, leg, client,
+                        "Return JSON with consent true only if the person clearly agrees to Exotel recording "
+                        "and the disclosed global AI translation. Return false for no, uncertainty, or silence.",
+                    )
+                    if consent.get("consent") is not True:
+                        await self._say(leg, client, "Okay. I will not connect the call. Goodbye.")
+                        return
+                    try:
+                        await self._start_exotel_recording(call)
+                    except Exception:
+                        call.recording_start_failed.set()
+                        call.diagnostics["recording_start_failed"] = True
+                        await self._say(
+                            leg, client,
+                            "I could not start the Exotel recording, so I will not connect this demonstration call. Goodbye.",
+                        )
+                        return
+                    call.diagnostics["recording_started_after_consent"] = True
                 call.recipient_consented.set()
                 await self._say(leg, client,
                                 "Thank you. Please say one sentence in the language you want to speak.")
