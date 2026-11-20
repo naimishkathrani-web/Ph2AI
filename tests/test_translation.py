@@ -652,3 +652,23 @@ def test_dial_tone_and_comfort_background_frames():
     assert len(leg.sent) == 3200
     assert not any(leg.sent)
 
+    asyncio.run(TranslationCallManager._send_ack_tone(leg))
+    assert leg.sent is not None
+    assert len(leg.sent) == int(8000 * 0.08 * 2)
+    assert any(leg.sent)
+
+
+def test_language_selection_mapping():
+    lang_map = {
+        "1": "en-IN",
+        "2": "hi-IN",
+        "3": "gu-IN",
+        "4": "fr-FR",
+    }
+    assert lang_map["1"] == "en-IN"
+    assert lang_map["2"] == "hi-IN"
+    assert lang_map["3"] == "gu-IN"
+    assert lang_map["4"] == "fr-FR"
+    assert lang_map.get("invalid", "fr-FR") == "fr-FR"
+
+

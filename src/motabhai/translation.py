@@ -311,6 +311,7 @@ class TranslationCall:
     recipient_leg: ExotelLeg | None = None
     last_voice_at: dict[str, float] = field(default_factory=dict)
     ai_speaking_until: dict[str, float] = field(default_factory=dict)
+    language_changed: dict[str, asyncio.Event] = field(default_factory=lambda: {"caller": asyncio.Event(), "recipient": asyncio.Event()})
     cleanup_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     diagnostics: dict = field(default_factory=lambda: {
         "audio_chunks_a_to_b": 0, "audio_chunks_b_to_a": 0,
@@ -476,7 +477,7 @@ class TranslationCallManager:
         else:
             await self._say(
                 caller_leg, client,
-                "Enter the destination ten-digit mobile number or standard Indian number, then press pound.",
+                "Enter the destination ten-digit mobile number, then press pound.",
             )
             digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
             destination = _normalize_spoken_number(digits)
@@ -491,11 +492,23 @@ class TranslationCallManager:
             await self._say(caller_leg, client, f"That destination is not supported. {str(exc)}")
             return None
 
+        # Language selection for recipient
+        await self._say(
+            caller_leg, client,
+            "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French.",
+        )
+        lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
+        lang_map = {
+            "1": "en-IN",
+            "2": "hi-IN",
+            "3": "gu-IN",
+            "4": "fr-FR",
+        }
+        recipient_language = lang_map.get(lang_choice, os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
+
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
         effective_caller_language = _language_tag(caller_language) or "en-IN"
-        default_target = os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR")
-        recipient_language = "fr-FR" if destination.startswith("+33") else default_target
         try:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
@@ -1235,6 +1248,18 @@ class TranslationCallManager:
             samples.extend(struct.pack("<h", value))
         await leg.send_audio(bytes(samples))
 
+    @staticmethod
+    async def _send_ack_tone(leg):
+        """Send a short high-pitch chirp (880 Hz, 80ms) acknowledging a DTMF language change."""
+        with contextlib.suppress(Exception):
+            rate = leg.sample_rate
+            samples = bytearray()
+            frame_count = int(rate * 0.08)
+            for index in range(frame_count):
+                val = 4000 * math.sin(2 * math.pi * 880 * index / rate)
+                samples.extend(struct.pack("<h", int(val)))
+            await leg.send_audio(bytes(samples))
+
     async def _serve_audio(self, call, side, websocket, source_leg, config):
         import audioop
         from motabhai.server import ProtocolError
@@ -1245,31 +1270,12 @@ class TranslationCallManager:
             enterprise=True, project=config["project"], location="global"
         )
         target_leg = call.recipient_leg if side == "caller" else call.caller_leg
-        target_language = call.recipient_language if side == "caller" else call.caller_language
-        language_code = target_language.split("-", 1)[0].lower()
-        if language_code == "zh":
-            language_code = "zh-Hans"
         speaker_voice = call.caller_voice if side == "caller" else call.recipient_voice
-        config_args = {
-            "response_modalities": ["AUDIO"],
-            "translation_config": types.TranslationConfig(
-                target_language_code=language_code,
-                echo_target_language=True,
-            ),
-        }
-        if speaker_voice:
-            config_args["speech_config"] = types.SpeechConfig(
-                voice_config=types.VoiceConfig(
-                    prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=speaker_voice)
-                )
-            )
-        live_config = types.LiveConnectConfig(**config_args)
         input_resampler = Resampler(source_leg.sample_rate, 16000)
-        partial = bytearray()
         output_resampler = Resampler(24000, target_leg.sample_rate)
         frame_size = 3200  # 100 ms at 16 kHz mono PCM16.
         target_side = "recipient" if side == "caller" else "caller"
-        deferred_translation = bytearray()
+        partial = bytearray()
         try:
             import webrtcvad
             voice_activity = webrtcvad.Vad(2)
@@ -1305,7 +1311,21 @@ class TranslationCallManager:
                 kind = event.get("event")
                 if kind == "stop":
                     return
-                if kind == "dtmf" or kind in ("connected", "mark"):
+                if kind == "dtmf":
+                    payload = event.get("dtmf") if isinstance(event.get("dtmf"), dict) else event
+                    digit = payload.get("digit") if isinstance(payload, dict) else None
+                    lang_map = {"1": "en-IN", "2": "hi-IN", "3": "gu-IN", "4": "fr-FR"}
+                    if digit in lang_map:
+                        new_lang = lang_map[digit]
+                        if side == "recipient":
+                            call.recipient_language = new_lang
+                            call.language_changed["caller"].set()
+                        else:
+                            call.caller_language = new_lang
+                            call.language_changed["recipient"].set()
+                        asyncio.create_task(self._send_ack_tone(source_leg))
+                    continue
+                if kind in ("connected", "mark"):
                     continue
                 if kind != "media":
                     raise ProtocolError("Unexpected Exotel event")
@@ -1354,24 +1374,55 @@ class TranslationCallManager:
 
         sender_worker_task = asyncio.create_task(audio_sender_worker())
         try:
-            print(f"[_serve_audio:{side}] Connecting to Gemini Live model {config['model']} for {language_code}...", flush=True)
-            async with live_client.aio.live.connect(
-                model=config["model"], config=live_config
-            ) as session:
-                print(f"[_serve_audio:{side}] Connected to Gemini Live session", flush=True)
-                sender = asyncio.create_task(send_source_audio(session))
-                receiver = asyncio.create_task(receive_translation(session))
-                try:
-                    done, _ = await asyncio.wait(
-                        (sender, receiver), return_when=asyncio.FIRST_COMPLETED
+            while not call.closed.is_set():
+                call.language_changed[side].clear()
+                target_language = call.recipient_language if side == "caller" else call.caller_language
+                language_code = target_language.split("-", 1)[0].lower()
+                if language_code == "zh":
+                    language_code = "zh-Hans"
+                config_args = {
+                    "response_modalities": ["AUDIO"],
+                    "translation_config": types.TranslationConfig(
+                        target_language_code=language_code,
+                        echo_target_language=True,
+                    ),
+                }
+                if speaker_voice:
+                    config_args["speech_config"] = types.SpeechConfig(
+                        voice_config=types.VoiceConfig(
+                            prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=speaker_voice)
+                        )
                     )
-                    for task in done:
-                        task.result()
-                finally:
-                    for task in (sender, receiver):
-                        if not task.done():
-                            task.cancel()
-                    await asyncio.gather(sender, receiver, return_exceptions=True)
+                live_config = types.LiveConnectConfig(**config_args)
+                print(f"[_serve_audio:{side}] Connecting to Gemini Live model {config['model']} for {language_code}...", flush=True)
+                async with live_client.aio.live.connect(
+                    model=config["model"], config=live_config
+                ) as session:
+                    print(f"[_serve_audio:{side}] Connected to Gemini Live session", flush=True)
+                    sender = asyncio.create_task(send_source_audio(session))
+                    receiver = asyncio.create_task(receive_translation(session))
+                    lang_watcher = asyncio.create_task(call.language_changed[side].wait())
+                    try:
+                        done, _ = await asyncio.wait(
+                            (sender, receiver, lang_watcher), return_when=asyncio.FIRST_COMPLETED
+                        )
+                        if lang_watcher in done:
+                            print(f"[_serve_audio:{side}] Language change requested, switching Live session target language...", flush=True)
+                            for task in (sender, receiver):
+                                if not task.done():
+                                    task.cancel()
+                            await asyncio.gather(sender, receiver, return_exceptions=True)
+                            continue
+                        for task in done:
+                            task.result()
+                        break
+                    finally:
+                        if not lang_watcher.done():
+                            lang_watcher.cancel()
+                        for task in (sender, receiver):
+                            if not task.done():
+                                task.cancel()
+                        await asyncio.gather(sender, receiver, lang_watcher, return_exceptions=True)
         except (WebSocketDisconnect, WebSocketDisconnected, ConnectionError) as exc:
             print(f"[_serve_audio:{side}] Normal disconnect: {type(exc).__name__}: {exc}", flush=True)
             raise
