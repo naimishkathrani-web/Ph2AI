@@ -567,10 +567,14 @@ class TranslationCallManager:
             call_diag["translated_call_stage"] = "using_test_destination"
             await self._say(caller_leg, client, "Calling the recipient selected for this one-time test now.")
         else:
-            await self._say(
-                caller_leg, client,
-                "Enter the destination ten-digit mobile number, then press pound.",
-            )
+            caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
+            if caller_lang_prefix == "hi":
+                enter_prompt = "दस अंकों का गंतव्य मोबाइल नंबर दर्ज करें और पाउंड दबाएं।"
+            elif caller_lang_prefix == "gu":
+                enter_prompt = "દસ આંકડાનો ગંતવ્ય મોબાઈલ નંબર દાખલ કરી પાઉન્ડ દબાવો."
+            else:
+                enter_prompt = "Enter the destination ten-digit mobile number, then press pound."
+            await self._say(caller_leg, client, enter_prompt)
             digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
             destination = _normalize_spoken_number(digits)
         if not destination:
@@ -585,10 +589,14 @@ class TranslationCallManager:
             return None
 
         # Language selection for recipient
-        await self._say(
-            caller_leg, client,
-            "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French.",
-        )
+        caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
+        if caller_lang_prefix == "hi":
+            lang_prompt = "प्राप्तकर्ता की भाषा चुनें। अंग्रेज़ी के लिए 1, हिंदी के लिए 2, गुजराती के लिए 3, या फ़्रेंच के लिए 4 दबाएं।"
+        elif caller_lang_prefix == "gu":
+            lang_prompt = "સામેવાળા વ્યક્તિની ભાષા પસંદ કરો. અંગ્રેજી માટે 1, હિન્દી માટે 2, ગુજરાતી માટે 3, અથવા ફ્રેન્ચ માટે 4 દબાવો."
+        else:
+            lang_prompt = "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French."
+        await self._say(caller_leg, client, lang_prompt)
         lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
         lang_map = {
             "1": "en-IN",
@@ -625,7 +633,13 @@ class TranslationCallManager:
             return None
         call_diag["translated_call_started"] = True
         call_diag["translated_call_stage"] = "exotel_dial_started"
-        await self._say(caller_leg, client, "Calling now. Please hold while I connect you.")
+        if caller_lang_prefix == "hi":
+            calling_prompt = "कॉल मिला रहे हैं। कृपया लाइन पर बने रहें।"
+        elif caller_lang_prefix == "gu":
+            calling_prompt = "કોલ કરી રહ્યા છીએ. કૃપા કરીને થોડી રાહ જુઓ."
+        else:
+            calling_prompt = "Calling now. Please hold while I connect you."
+        await self._say(caller_leg, client, calling_prompt)
         return call_id
 
     async def collect_and_start(
@@ -663,10 +677,14 @@ class TranslationCallManager:
         # Standard keypad fallback if destination was not provided
         if not destination:
             call_diag["translated_call_stage"] = "collecting_recipient_number"
-            await self._say(
-                caller_leg, client,
-                "Enter the destination ten-digit mobile number, then press pound.",
-            )
+            caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
+            if caller_lang_prefix == "hi":
+                prompt_text = "ज़रूर! अब आपका लाइव ट्रांसलेटेड कॉल जोड़ते हैं। दस अंकों का मोबाइल नंबर दर्ज करें और पाउंड दबाएं।"
+            elif caller_lang_prefix == "gu":
+                prompt_text = "ચોક્કસ! હવે તમારો લાઈવ અનુવાદિત કોલ જોડીએ છીએ. દસ આંકડાનો મોબાઈલ નંબર દાખલ કરી પાઉન્ડ દબાવો."
+            else:
+                prompt_text = "Sure! Let's connect your live translated call. Enter the destination ten-digit mobile number, then press pound."
+            await self._say(caller_leg, client, prompt_text)
             digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
             destination = _normalize_spoken_number(digits)
 
@@ -685,10 +703,14 @@ class TranslationCallManager:
         # Language selection: use spoken language if stated, else prompt keypad (1..4)
         recipient_language = spoken_lang or _language_tag(call_state.get("recipient_language"))
         if not recipient_language:
-            await self._say(
-                caller_leg, client,
-                "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French.",
-            )
+            caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
+            if caller_lang_prefix == "hi":
+                lang_prompt = "प्राप्तकर्ता की भाषा चुनें। अंग्रेज़ी के लिए 1, हिंदी के लिए 2, गुजराती के लिए 3, या फ़्रेंच के लिए 4 दबाएं।"
+            elif caller_lang_prefix == "gu":
+                lang_prompt = "સામેવાળા વ્યક્તિની ભાષા પસંદ કરો. અંગ્રેજી માટે 1, હિન્દી માટે 2, ગુજરાતી માટે 3, અથવા ફ્રેન્ચ માટે 4 દબાવો."
+            else:
+                lang_prompt = "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French."
+            await self._say(caller_leg, client, lang_prompt)
             lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
             lang_map = {
                 "1": "en-IN",
