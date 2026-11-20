@@ -85,7 +85,13 @@ def _post_consent_prompt_audio() -> tuple[bytes, int]:
     return _pcm_from_wav(path.read_bytes())
 
 
+_TTS_CACHE: dict[tuple[str, str | None], tuple[bytes, int]] = {}
+
+
 async def _google_speech(client, text: str, voice: str | None = None) -> tuple[bytes, int]:
+    cache_key = (text, voice)
+    if cache_key in _TTS_CACHE:
+        return _TTS_CACHE[cache_key]
     model = os.getenv("GOOGLE_TTS_MODEL", "gemini-3.8-flash-tts").strip()
     voice = (voice or os.getenv("GOOGLE_TTS_VOICE", "Erinome")).strip()
     response = await client.aio.models.generate_content(
@@ -97,7 +103,10 @@ async def _google_speech(client, text: str, voice: str | None = None) -> tuple[b
     for candidate in response.candidates or []:
         for part in candidate.content.parts or []:
             if part.inline_data and part.inline_data.data:
-                return _pcm_from_wav(part.inline_data.data)
+                res = _pcm_from_wav(part.inline_data.data)
+                if len(_TTS_CACHE) < 200:
+                    _TTS_CACHE[cache_key] = res
+                return res
     raise ValueError("Google TTS returned no audio")
 
 
@@ -993,7 +1002,7 @@ async def serve_google_call(
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
                 await play_text(
-                    "For AI assistance, press 1. To make a live translated call, press 2.",
+                    "For AI assistance, say or press 1. To make a live translated call, say or press 2.",
                     "en", turn_epoch, allow_barge_in=False,
                 )
                 service_choice = await _wait_for_service_choice(websocket, leg)

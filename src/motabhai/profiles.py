@@ -43,6 +43,48 @@ def normalize_inbound_caller(value: Any) -> str | None:
     return normalize_e164(value)
 
 
+FAMILY_CONTACTS: dict[str, dict[str, Any]] = {
+    "son": {
+        "phone": "+918320556026",
+        "name": "Son",
+        "relationship": "son",
+        "languages": ["en-IN", "hi-IN", "gu-IN", "fr-FR", "de-DE", "pa-IN", "mr-IN"],
+        "default_language": "fr-FR",
+    },
+    "wife": {
+        "phone": "+919110829693",
+        "name": "Wife",
+        "relationship": "wife",
+        "languages": ["gu-IN", "hi-IN", "en-IN"],
+        "default_language": "gu-IN",
+    },
+    "caller": {
+        "phone": "+917016899689",
+        "name": "Naimish",
+        "relationship": "self",
+        "languages": ["en-IN", "hi-IN", "gu-IN"],
+        "default_language": "en-IN",
+    },
+}
+
+
+def lookup_contact_by_query(text: str | None) -> dict[str, Any] | None:
+    """Resolve spoken references like 'son', 'wife', or raw phone numbers to contact profiles."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    lower = text.casefold()
+    if re.search(r"\b(son|dikro|beta|putra)\b", lower):
+        return FAMILY_CONTACTS["son"]
+    if re.search(r"\b(wife|biwi|patni|bayko|dharampatni)\b", lower):
+        return FAMILY_CONTACTS["wife"]
+    norm = normalize_e164(text) or normalize_inbound_caller(text)
+    if norm:
+        for contact in FAMILY_CONTACTS.values():
+            if contact["phone"] == norm:
+                return contact
+    return None
+
+
 class CallerProfileStore:
     """Small Firestore adapter; no write is possible without explicit consent."""
 
@@ -66,7 +108,25 @@ class CallerProfileStore:
     async def load(self, phone: str | None) -> dict[str, Any] | None:
         if not phone or not _E164.fullmatch(phone):
             return None
-        return await asyncio.to_thread(self._load_sync, phone)
+        profile = None
+        try:
+            profile = await asyncio.to_thread(self._load_sync, phone)
+        except Exception:
+            profile = None
+        if profile:
+            return profile
+        contact = lookup_contact_by_query(phone)
+        if contact:
+            return {
+                "caller_name": contact["name"],
+                "preferred_language": contact["default_language"],
+                "assistant_name": _ASSISTANT_DEFAULT,
+                "assistant_voice": None,
+                "onboarding_complete": True,
+                "profile_consent": "granted",
+                "languages": contact["languages"],
+            }
+        return None
 
     def _load_sync(self, phone: str) -> dict[str, Any] | None:
         snapshot = self._get_client().collection("caller_profiles").document(phone).get()

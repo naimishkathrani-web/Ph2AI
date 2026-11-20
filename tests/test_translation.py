@@ -854,9 +854,72 @@ def test_recipient_greetings_by_language():
         "hi": "नमस्ते! आप कैसे हैं?",
         "en": "Hello! How are you doing?",
         "mr": "नमस्कार! तुम्ही कसे आहात?",
+        "pa": "ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! ਤੁਸੀਂ ਕਿਵੇਂ ਹੋ?",
     }
     for code, text in greetings.items():
         assert len(text) > 5
+
+
+def test_family_contacts_and_spoken_command_lookup():
+    from motabhai.profiles import FAMILY_CONTACTS, lookup_contact_by_query
+    from motabhai.translation import _parse_spoken_call_command, TranslationCallManager
+
+    # 1. Contact lookup
+    assert FAMILY_CONTACTS["son"]["phone"] == "+918320556026"
+    assert FAMILY_CONTACTS["wife"]["phone"] == "+919110829693"
+    assert FAMILY_CONTACTS["caller"]["phone"] == "+917016899689"
+
+    son_match = lookup_contact_by_query("Please call my son")
+    assert son_match is not None and son_match["phone"] == "+918320556026"
+
+    wife_match = lookup_contact_by_query("Dial biwi")
+    assert wife_match is not None and wife_match["phone"] == "+919110829693"
+
+    # 2. Spoken command parsing with default & explicit languages
+    dest, lang = _parse_spoken_call_command("Call my son")
+    assert dest == "+918320556026"
+    assert lang == "fr-FR"
+
+    dest, lang = _parse_spoken_call_command("Call my son in Gujarati")
+    assert dest == "+918320556026"
+    assert lang == "gu-IN"
+
+    dest, lang = _parse_spoken_call_command("Call my wife")
+    assert dest == "+919110829693"
+    assert lang == "gu-IN"
+
+    dest, lang = _parse_spoken_call_command("Call my wife in Hindi")
+    assert dest == "+919110829693"
+    assert lang == "hi-IN"
+
+    # 3. Call request detection for family relationships
+    assert TranslationCallManager.is_call_request("Can you call my son?")
+    assert TranslationCallManager.is_call_request("I want to talk with my dikro")
+    assert TranslationCallManager.is_call_request("Connect me to my wife")
+    assert TranslationCallManager.is_call_request("Help call biwi")
+
+
+def test_earcon_and_floor_locking_fields():
+    from motabhai.translation import _generate_chime_earcon, _EARCON_CHIME, TranslationCall
+
+    # Earcon length: 0.2s at 8000 Hz, 16-bit mono = 3200 bytes
+    assert len(_EARCON_CHIME) == 3200
+    chime = _generate_chime_earcon(880.0, 0.1, 8000)
+    assert len(chime) == 1600
+
+    # TranslationCall floor locking defaults
+    call = TranslationCall(
+        call_id="c1", call_sid="s1", recipient_number="+918320556026",
+        caller_phone="+917016899689", caller_language="en-IN",
+        recipient_language="fr-FR", caller_name="Naimish",
+        recipient_name="Son", recipient_language_override=None,
+        caller_voice=None, recipient_voice=None,
+        caller_leg=None, caller_websocket=None,
+    )
+    assert call.active_speaker is None
+    assert call.floor_locked_until == 0.0
+    assert call.silence_frames_sent == {"caller": 0, "recipient": 0}
+
 
 
 
