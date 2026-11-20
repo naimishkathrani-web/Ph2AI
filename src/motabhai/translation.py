@@ -1181,15 +1181,19 @@ class TranslationCallManager:
             if call.closed.is_set():
                 return
 
-            # Non-blocking soft connection chime (150ms 880Hz tone) so caller knows the bridge is connected
+            # Non-blocking soft connection chime (200ms frame: 150ms 880Hz tone + 50ms silence) so caller knows the bridge is connected
             with contextlib.suppress(Exception):
                 rate = call.caller_leg.sample_rate
-                chime_samples = bytearray()
-                chime_len = int(rate * 0.15)
-                for i in range(chime_len):
-                    val = 3500 * math.sin(2 * math.pi * 880 * i / rate)
-                    chime_samples.extend(struct.pack("<h", int(val)))
-                await call.caller_leg.send_audio(bytes(chime_samples))
+                chime_frame = bytearray()
+                tone_samples = int(rate * 0.15)
+                frame_samples = rate * 2 // 5  # 200ms (1600 samples = 3200 bytes)
+                for i in range(tone_samples):
+                    fade = 1.0 - (i / tone_samples) ** 2 if i > tone_samples * 0.7 else 1.0
+                    val = int(3500 * math.sin(2 * math.pi * 880 * i / rate) * fade)
+                    chime_frame.extend(struct.pack("<h", val))
+                # Pad to exact 200ms chunk for immediate network dispatch
+                chime_frame.extend(b"\x00" * ((frame_samples - tone_samples) * 2))
+                await call.caller_leg.send_audio(bytes(chime_frame))
 
             await self._serve_audio(
                 call, "caller", call.caller_websocket, call.caller_leg,
@@ -1283,7 +1287,7 @@ class TranslationCallManager:
         except ImportError:
             voice_activity = None
 
-        audio_queue = asyncio.Queue(maxsize=200)
+        audio_queue = asyncio.Queue(maxsize=250)
 
         async def audio_sender_worker():
             """Continuously send audio to target_leg from queue without blocking websocket receives."""
@@ -1297,14 +1301,23 @@ class TranslationCallManager:
                         break
                     try:
                         await target_leg.send_audio(pcm_packet)
-                    except (WebSocketDisconnect, WebSocketDisconnected, ConnectionError):
+                    except (WebSocketDisconnect, WebSocketDisconnected):
+                        print(f"[{side}:audio_sender_worker] Websocket disconnected", flush=True)
                         break
-                    except Exception:
-                        pass
+                    except ConnectionError as exc:
+                        if call.closed.is_set():
+                            break
+                        print(f"[{side}:audio_sender_worker] Transient connection error: {exc}", flush=True)
+                        await asyncio.sleep(0.05)
+                    except Exception as exc:
+                        print(f"[{side}:audio_sender_worker] Unexpected error: {type(exc).__name__}: {exc}", flush=True)
             except asyncio.CancelledError:
                 pass
+            finally:
+                print(f"[{side}:audio_sender_worker] Exited. call.closed={call.closed.is_set()}", flush=True)
 
         async def send_source_audio(session):
+            frames_count = 0
             while not call.closed.is_set():
                 event = await websocket.receive_json()
                 if not isinstance(event, dict):
@@ -1321,9 +1334,11 @@ class TranslationCallManager:
                         if side == "recipient":
                             call.recipient_language = new_lang
                             call.language_changed["caller"].set()
+                            print(f"[DTMF] Recipient changed language to {new_lang}", flush=True)
                         else:
                             call.caller_language = new_lang
                             call.language_changed["recipient"].set()
+                            print(f"[DTMF] Caller changed language to {new_lang}", flush=True)
                         asyncio.create_task(self._send_ack_tone(source_leg))
                     continue
                 if kind in ("connected", "mark"):
@@ -1333,32 +1348,32 @@ class TranslationCallManager:
 
                 raw_media = source_leg.media(event)
                 now = asyncio.get_running_loop().time()
+                frames_count += 1
 
                 # 3-Way Conference Live Voice:
-                # Forward human speech to the other party's phone whenever AI is NOT speaking to that party.
-                # When AI is speaking, human speech is held back so they don't interleave or break words.
+                # Forward human speech to the other party's phone whenever AI translation is NOT actively playing.
+                # When AI translation is actively speaking to that party, natural speech is held back to prevent
+                # double-voice and broken overlapping syllables.
                 ai_speaking_to_target = now < call.ai_speaking_until.get(target_side, 0.0)
                 if not ai_speaking_to_target:
                     passthrough_pcm = passthrough_resampler.convert(raw_media)
-                    passthrough_pcm = audioop.mul(passthrough_pcm, 2, 0.65)
                     if not audio_queue.full() and not call.closed.is_set():
                         audio_queue.put_nowait(passthrough_pcm)
 
-                # Backend Mute Gate:
-                # If AI is actively delivering translation to this side's ear, mute this side's microphone
-                # input to Gemini so AI speech isn't picked up and translated back (prevents feedback loops).
-                if now < call.ai_speaking_until.get(side, 0.0):
-                    continue
-
+                # Feed speech to Gemini for real-time translation:
+                # VAD detection: only send audio when voice is present (+ 0.8s tail) so line hiss
+                # does not generate phantom noise loops.
                 partial.extend(input_resampler.convert(raw_media))
                 while len(partial) >= frame_size:
                     chunk = bytes(partial[:frame_size])
                     del partial[:frame_size]
                     if _has_speech(chunk, voice_activity):
-                        call.last_voice_at[side] = asyncio.get_running_loop().time()
-                    await session.send_realtime_input(audio=types.Blob(
-                        data=chunk, mime_type="audio/pcm;rate=16000"
-                    ))
+                        call.last_voice_at[side] = now
+                    # Stream chunk if voice was active within trailing 0.8s
+                    if now - call.last_voice_at.get(side, 0.0) < 0.8:
+                        await session.send_realtime_input(audio=types.Blob(
+                            data=chunk, mime_type="audio/pcm;rate=16000"
+                        ))
 
         async def receive_translation(session):
             async for response in session.receive():
@@ -1371,12 +1386,12 @@ class TranslationCallManager:
                     pcm = output_resampler.convert(part.inline_data.data)
                     now = asyncio.get_running_loop().time()
 
-                    # Mark AI as speaking into target_leg for duration of translated audio + 0.4s guard
+                    # Mark AI as speaking into target_leg for the exact duration of translated audio
                     chunk_duration = len(pcm) / (target_leg.sample_rate * 2)
                     call.ai_speaking_until[target_side] = max(
                         call.ai_speaking_until.get(target_side, 0.0),
-                        now + chunk_duration + 0.40,
-                    )
+                        now,
+                    ) + chunk_duration
 
                     if not audio_queue.full() and not call.closed.is_set():
                         audio_queue.put_nowait(pcm)
@@ -1391,11 +1406,14 @@ class TranslationCallManager:
                 language_code = target_language.split("-", 1)[0].lower()
                 if language_code == "zh":
                     language_code = "zh-Hans"
+                source_language = call.caller_language if side == "caller" else call.recipient_language
+                source_code = source_language.split("-", 1)[0].lower() if source_language else "en"
+                is_same_lang = (source_code == language_code)
                 config_args = {
                     "response_modalities": ["AUDIO"],
                     "translation_config": types.TranslationConfig(
                         target_language_code=language_code,
-                        echo_target_language=True,
+                        echo_target_language=is_same_lang,
                     ),
                 }
                 if speaker_voice:

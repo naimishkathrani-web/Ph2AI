@@ -672,3 +672,37 @@ def test_language_selection_mapping():
     assert lang_map.get("invalid", "fr-FR") == "fr-FR"
 
 
+def test_ai_speaking_duration_calculation():
+    # 8000 Hz, 16-bit mono -> 16000 bytes per second
+    # A 1600-byte chunk (100ms)
+    sample_rate = 8000
+    pcm = b"\x00" * 1600
+    chunk_duration = len(pcm) / (sample_rate * 2)
+    assert chunk_duration == 0.1
+
+    # Exact playout scheduling:
+    now = 100.0
+    speaking_until = 0.0
+    speaking_until = max(speaking_until, now) + chunk_duration
+    assert speaking_until == 100.1
+    # Subsequent chunk arriving at now=100.05
+    now2 = 100.05
+    speaking_until = max(speaking_until, now2) + chunk_duration
+    assert speaking_until == pytest.approx(100.2)
+
+
+def test_has_speech_detection():
+    from motabhai.translation import _has_speech
+    silence = b"\x00" * 640
+    assert not _has_speech(silence)
+
+    # High amplitude tone
+    import struct, math
+    tone = bytearray()
+    for i in range(320):
+        val = int(8000 * math.sin(2 * math.pi * 440 * i / 16000))
+        tone.extend(struct.pack("<h", val))
+    assert _has_speech(bytes(tone))
+
+
+
