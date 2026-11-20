@@ -267,13 +267,14 @@ def _require_destination(destination: str, config: dict) -> None:
 def _has_speech(pcm16k: bytes, vad=None) -> bool:
     if vad is not None:
         frame_bytes = 640  # 20 ms at 16 kHz, mono PCM16.
-        return any(
+        if any(
             vad.is_speech(pcm16k[offset:offset + frame_bytes], 16000)
             for offset in range(0, len(pcm16k) - frame_bytes + 1, frame_bytes)
-        )
+        ):
+            return True
     samples = array.array("h")
     samples.frombytes(pcm16k[:len(pcm16k) - len(pcm16k) % 2])
-    return bool(samples) and math.sqrt(sum(s * s for s in samples) / len(samples)) >= 380
+    return bool(samples) and math.sqrt(sum(s * s for s in samples) / len(samples)) >= 220
 
 
 def _voice_name(presentation: str | None) -> str | None:
@@ -504,7 +505,7 @@ class TranslationCallManager:
 
         # Inquiries and explanations about how live translation works should be answered by the assistant, NOT trigger handoff.
         if re.search(
-            r"\b(how|what|explain|tell me|detail|information|describe|kya|kaise|kevi rite|shu|samjhao|batao)\b",
+            r"\b(how|what|explain|tell me|detail|details|information|describe|kya|kaise|kevi rite|shu|samjhao|batao|curious|know about|learn about|feature|features|potential|benefits|support)\b",
             normalized,
         ):
             return False
@@ -703,19 +704,28 @@ class TranslationCallManager:
             or (spoken_dest if has_explicit_digits else None)
         )
 
-        # Standard keypad fallback if destination was not provided
+        # Standard fallback if destination was not provided
+        collected_name = None
         if not destination:
             call_diag["translated_call_stage"] = "collecting_recipient_number"
             caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
             if caller_lang_prefix == "hi":
-                prompt_text = "ज़रूर! अब आपका लाइव ट्रांसलेटेड कॉल जोड़ते हैं। दस अंकों का मोबाइल नंबर दर्ज करें और पाउंड दबाएं।"
+                prompt_text = "ज़रूर! लाइव ट्रांसलेटेड कॉल जोड़ने के लिए आप 10 अंकों का मोबाइल नंबर बोल सकते हैं, या कीपैड पर दर्ज करके पाउंड दबा सकते हैं।"
             elif caller_lang_prefix == "gu":
-                prompt_text = "ચોક્કસ! હવે તમારો લાઈવ અનુવાદિત કોલ જોડીએ છીએ. દસ આંકડાનો મોબાઈલ નંબર દાખલ કરી પાઉન્ડ દબાવો."
+                prompt_text = "ચોક્કસ! લાઈવ અનુવાદિત કોલ જોડવા માટે તમે 10 આંકડાનો મોબાઈલ નંબર બોલી શકો છો, અથવા કીપેડ પર દાખલ કરી પાઉન્ડ દબાવો."
             else:
-                prompt_text = "Sure! Let's connect your live translated call. Enter the destination ten-digit mobile number, then press pound."
+                prompt_text = "Sure! To connect your live translated call, you can speak the ten-digit mobile number, or enter it on your keypad followed by pound."
             await self._say(caller_leg, client, prompt_text)
-            digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
-            destination = _normalize_spoken_number(digits)
+            try:
+                input_res = await self._collect_phone_input(websocket, caller_leg, client)
+            except Exception:
+                input_res = {}
+            destination = _normalize_spoken_number(input_res.get("phone_number")) if isinstance(input_res, dict) else None
+            if isinstance(input_res, dict):
+                collected_name = input_res.get("recipient_name")
+            if not destination:
+                digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
+                destination = _normalize_spoken_number(digits)
 
         if not destination:
             call_diag["translated_call_stage"] = "number_not_recognized"
@@ -729,8 +739,14 @@ class TranslationCallManager:
             await self._say(caller_leg, client, f"That destination is not supported. {str(exc)}")
             return None
 
-        # Language selection: use spoken language if stated, else prompt keypad (1..4)
-        recipient_language = spoken_lang or _language_tag(call_state.get("recipient_language"))
+        # Language selection: use explicitly spoken language if caller mentioned it by name in their prompt,
+        # otherwise prompt the caller so they can choose the language.
+        explicit_lang = (
+            spoken_lang
+            if any(re.search(r"\b" + re.escape(name) + r"\b", last_transcript.casefold()) for name in _LANGUAGE_NAMES)
+            else None
+        )
+        recipient_language = explicit_lang or _language_tag(call_state.get("recipient_language"))
         if not recipient_language:
             caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
             if caller_lang_prefix == "hi":
@@ -738,7 +754,7 @@ class TranslationCallManager:
             elif caller_lang_prefix == "gu":
                 lang_prompt = "સામેવાળા વ્યક્તિની ભાષા પસંદ કરો. અંગ્રેજી માટે 1, હિન્દી માટે 2, ગુજરાતી માટે 3, અથવા ફ્રેન્ચ માટે 4 દબાવો."
             else:
-                lang_prompt = "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French."
+                lang_prompt = "What language does your recipient speak? Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French."
             await self._say(caller_leg, client, lang_prompt)
             lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
             lang_map = {
@@ -747,10 +763,10 @@ class TranslationCallManager:
                 "3": "gu-IN",
                 "4": "fr-FR",
             }
-            recipient_language = lang_map.get(lang_choice, os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
+            recipient_language = lang_map.get(lang_choice, spoken_lang or os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
 
         contact = lookup_contact_by_query(destination)
-        recipient_name = contact["name"] if contact else "your contact"
+        recipient_name = contact["name"] if contact else (collected_name or "your contact")
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
         effective_caller_language = _language_tag(caller_language) or "en-IN"
@@ -778,7 +794,18 @@ class TranslationCallManager:
 
         call_diag["translated_call_started"] = True
         call_diag["translated_call_stage"] = "exotel_dial_started"
-        await self._say(caller_leg, client, "Calling now. Please hold while I connect you.")
+        lang_display = {
+            "en-IN": "English", "hi-IN": "Hindi", "gu-IN": "Gujarati",
+            "fr-FR": "French", "mr-IN": "Marathi", "de-DE": "German",
+        }.get(recipient_language, recipient_language)
+        caller_lang_prefix = (effective_caller_language or "en").split("-", 1)[0].lower()
+        if caller_lang_prefix == "hi":
+            connect_msg = f"{recipient_name} से {lang_display} में कॉल जोड़ रहे हैं। कृपया लाइन पर बने रहें।"
+        elif caller_lang_prefix == "gu":
+            connect_msg = f"{recipient_name} સાથે {lang_display}માં કોલ જોડી રહ્યા છીએ. કૃપા કરીને થોડી રાહ જુઓ."
+        else:
+            connect_msg = f"Connecting your call to {recipient_name} in {lang_display}. Please hold while I connect you."
+        await self._say(caller_leg, client, connect_msg)
         return call_id
 
     @staticmethod
@@ -827,7 +854,7 @@ class TranslationCallManager:
                         samples = array.array("h")
                         samples.frombytes(frame)
                         rms = math.sqrt(sum(sample * sample for sample in samples) / max(1, len(samples)))
-                        if rms >= 380:
+                        if rms >= 250:
                             active = True
                             silent_frames = 0
                         elif active:
@@ -1434,28 +1461,12 @@ class TranslationCallManager:
         music_frame_idx = 0
 
         async def audio_sender_worker():
-            """Continuously send translated audio or comfort music to target_leg."""
-            nonlocal music_frame_idx
+            """Continuously send translated audio from audio_queue to target_leg."""
             try:
                 while not call.closed.is_set():
                     try:
-                        item = await asyncio.wait_for(audio_queue.get(), timeout=0.2)
+                        item = await asyncio.wait_for(audio_queue.get(), timeout=0.1)
                     except TimeoutError:
-                        now = asyncio.get_running_loop().time()
-                        # Play soft comfort music to target_leg while waiting for speech or translation
-                        # Active turn: either caller or recipient has spoken in the last 8 seconds
-                        caller_last = call.last_voice_at.get("caller", 0.0)
-                        recipient_last = call.last_voice_at.get("recipient", 0.0)
-                        either_spoke_recently = (now - caller_last < 8.0) or (now - recipient_last < 8.0)
-                        ai_speaking_to_target = now < call.ai_speaking_until.get(target_side, 0.0)
-
-                        if either_spoke_recently and not ai_speaking_to_target and not call.closed.is_set():
-                            music_frame = _COMFORT_MUSIC[
-                                music_frame_idx * _MUSIC_FRAME_SIZE : (music_frame_idx + 1) * _MUSIC_FRAME_SIZE
-                            ]
-                            music_frame_idx = (music_frame_idx + 1) % _TOTAL_MUSIC_FRAMES
-                            with contextlib.suppress(Exception):
-                                await target_leg.send_audio(music_frame)
                         continue
                     if item is None or call.closed.is_set():
                         break
@@ -1483,7 +1494,6 @@ class TranslationCallManager:
 
         async def send_source_audio(session):
             frames_count = 0
-            other_side = target_side
             while not call.closed.is_set():
                 event = await websocket.receive_json()
                 if not isinstance(event, dict):
@@ -1505,33 +1515,18 @@ class TranslationCallManager:
 
                 # Dual-Stream Isolated Audio Bridge:
                 # Raw audio is never passed through between legs. Each party hears exclusively
-                # translated AI audio and soft comfort music during wait intervals.
+                # translated AI audio.
                 partial.extend(input_resampler.convert(raw_media))
                 while len(partial) >= frame_size:
                     chunk = bytes(partial[:frame_size])
                     del partial[:frame_size]
-                    has_voice = _has_speech(chunk, voice_activity)
-                    if has_voice:
-                        # Half-duplex floor lock: if the other party holds the floor, suppress mic input
-                        if call.active_speaker == other_side and now < call.floor_locked_until:
-                            continue
-
-                        call.active_speaker = side
-                        call.floor_locked_until = now + 1.2
+                    if _has_speech(chunk, voice_activity):
                         call.last_voice_at[side] = now
-                        call.silence_frames_sent[side] = 0
+                    # Stream voice frames and trailing 1.5s so natural pauses, consonants, and endings are preserved
+                    if now - call.last_voice_at.get(side, 0.0) < 1.5:
                         await session.send_realtime_input(audio=types.Blob(
                             data=chunk, mime_type="audio/pcm;rate=16000"
                         ))
-                    else:
-                        # Voice ended: if this side was active speaker, inject up to 3 frames (300ms) of silence
-                        # to signal turn completion to Gemini's VAD without starving the socket buffer.
-                        if call.active_speaker == side and call.silence_frames_sent.get(side, 0) < 3:
-                            call.silence_frames_sent[side] = call.silence_frames_sent.get(side, 0) + 1
-                            silence_chunk = b"\x00" * len(chunk)
-                            await session.send_realtime_input(audio=types.Blob(
-                                data=silence_chunk, mime_type="audio/pcm;rate=16000"
-                            ))
 
         async def receive_translation(session):
             async for response in session.receive():

@@ -803,6 +803,56 @@ def test_collect_and_start_keypad_fallback(monkeypatch):
     assert call_diag["translated_call_started"] is True
 
 
+def test_collect_and_start_prompts_for_language_when_unspecified(monkeypatch):
+    _enable_test_config(monkeypatch)
+    manager = TranslationCallManager()
+
+    dial_started = {}
+    async def mock_start_from_caller(**kwargs):
+        dial_started.update(kwargs)
+        return "mock-call-son-guj"
+
+    spoken_prompts = []
+    async def mock_say(_leg, _client, text):
+        spoken_prompts.append(text)
+
+    # Keypad input '8320556026' for phone, then '3' for Gujarati
+    keypad_inputs = iter(["8320556026", "3"])
+    async def mock_collect_digits(*args, **kwargs):
+        return next(keypad_inputs)
+
+    monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
+    monkeypatch.setattr(manager, "_say", mock_say)
+    monkeypatch.setattr(manager, "_collect_digits", mock_collect_digits)
+
+    call_state = {"last_caller_transcript": "Call my son", "caller_name": "Naimish"}
+    call_diag = {}
+
+    # Destination is son (+918320556026) but language was not explicitly named, so it must prompt for language
+    call_id = asyncio.run(manager.collect_and_start(
+        websocket=object(), caller_leg=object(),
+        caller_phone="+917016899689", caller_language="en-IN",
+        client=None, call_diag=call_diag, call_state=call_state,
+    ))
+
+    assert call_id == "mock-call-son-guj"
+    assert dial_started["destination"] == "+918320556026"
+    assert dial_started["recipient_language"] == "gu-IN"
+    # Verify that language prompt was spoken to the caller
+    assert any("Select the recipient's language" in p or "What language does your recipient speak" in p for p in spoken_prompts)
+    # Verify recipient announcement was spoken before connecting
+    assert any("Connecting your call to Son in Gujarati" in p for p in spoken_prompts)
+
+
+def test_is_call_request_ignores_inquiries():
+    detect = TranslationCallManager.is_call_request
+    assert not detect("How does live translated calling work?")
+    assert not detect("Can you explain the live translation call feature?")
+    assert not detect("Tell me about what features are available")
+    assert not detect("What is the potential of Ph2AI?")
+    assert detect("Let's now make a live translated call to my son")
+
+
 def test_exotel_leg_flush_and_clear_buffer():
     import base64
     from motabhai.server import ExotelLeg
