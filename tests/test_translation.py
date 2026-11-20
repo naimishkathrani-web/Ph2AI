@@ -733,6 +733,14 @@ def test_parse_spoken_call_command():
     assert dest is None
     assert lang is None
 
+    dest, lang = _parse_spoken_call_command("his number is 8 3 2 0 5 5 6 0 2 6 and he speaks French")
+    assert dest == "+918320556026"
+    assert lang == "fr-FR"
+
+    dest, lang = _parse_spoken_call_command("8320556026 in French")
+    assert dest == "+918320556026"
+    assert lang == "fr-FR"
+
 
 def test_collect_and_start_spoken_command_fast_path(monkeypatch):
     _enable_test_config(monkeypatch)

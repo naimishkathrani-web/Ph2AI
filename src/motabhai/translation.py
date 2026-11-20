@@ -208,7 +208,7 @@ def _parse_spoken_call_command(text: str) -> tuple[str | None, str | None]:
         return None, None
     raw = text.strip()
 
-    # 1. Look for sequences of digits (10-12 digits)
+    # 1. Look for sequences of digits (10-12 digits, contiguous or space-separated)
     digits_only = "".join(ch if ch.isdigit() else " " for ch in raw)
     destination = None
     for token in digits_only.split():
@@ -217,6 +217,12 @@ def _parse_spoken_call_command(text: str) -> tuple[str | None, str | None]:
             if norm:
                 destination = norm
                 break
+    if not destination:
+        all_digits = "".join(ch for ch in raw if ch.isdigit())
+        if len(all_digits) in (10, 11, 12):
+            norm = _normalize_spoken_number(all_digits)
+            if norm:
+                destination = norm
 
     # 2. Look for recipient language name
     language = None
@@ -503,6 +509,14 @@ class TranslationCallManager:
         ):
             return False
 
+        # Any sequence of 10-12 digits (contiguous or space-separated) is an explicit destination phone number.
+        all_digits = "".join(c for c in normalized if c.isdigit())
+        if len(all_digits) in (10, 11, 12):
+            return True
+        digits_only = "".join(c if c.isdigit() else " " for c in normalized)
+        if any(len(tok) in (10, 11, 12) for tok in digits_only.split()):
+            return True
+
         # Spoken requests often append the entire number instead of naming a relationship. Require both a call verb and a full-length number.
         call_match = re.search(r"\b(call|dial|phone|ring)\b", normalized)
         if call_match and sum(char.isdigit() for char in normalized[call_match.end():]) >= 10:
@@ -676,9 +690,12 @@ class TranslationCallManager:
         # Check spoken command or pre-set destination first
         last_transcript = call_state.get("last_caller_transcript", "")
         spoken_dest, spoken_lang = _parse_spoken_call_command(last_transcript)
-        has_explicit_digits = any(
-            len(tok) in (10, 11, 12)
-            for tok in "".join(c if c.isdigit() else " " for c in last_transcript).split()
+        has_explicit_digits = (
+            any(
+                len(tok) in (10, 11, 12)
+                for tok in "".join(c if c.isdigit() else " " for c in last_transcript).split()
+            )
+            or len("".join(c for c in last_transcript if c.isdigit())) in (10, 11, 12)
         )
         destination = (
             await self._consume_test_destination()

@@ -488,23 +488,22 @@ async def _serve_live_conversation(
                             intent_transcript, transcript,
                         )
                         call_state["last_caller_transcript"] = intent_transcript
-                    if content.input_transcription.finished:
+                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                        if translation_manager.is_call_request(intent_transcript):
+                            call_diag["translation_requested"] = True
+                            call_diag["call_handoff_source"] = "input_transcription"
+                            output_buffer.clear()
+                            leg.clear_buffer()
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
+                    if getattr(content.input_transcription, "finished", False):
                         call_diag["final_input_transcriptions"] = (
                             call_diag.get("final_input_transcriptions", 0) + 1
                         )
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
-                        if translation_manager and translation_manager.is_ready():
-                            call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
-                            if translation_manager.is_call_request(intent_transcript):
-                                call_diag["translation_requested"] = True
-                                call_diag["call_handoff_source"] = "input_transcription"
-                                output_buffer.clear()
-                                leg.clear_buffer()
-                                with contextlib.suppress(Exception):
-                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
-                                return
                 if content.interrupted:
                     output_buffer.clear()
                     leg.clear_buffer()
@@ -531,6 +530,16 @@ async def _serve_live_conversation(
                             call_diag["audio_chunks_sent"] += 1
                             call_diag["audio_bytes_sent"] = leg.sent_bytes
                 if content.turn_complete:
+                    if translation_manager and translation_manager.is_ready() and intent_transcript:
+                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                        if translation_manager.is_call_request(intent_transcript):
+                            call_diag["translation_requested"] = True
+                            call_diag["call_handoff_source"] = "turn_complete"
+                            output_buffer.clear()
+                            leg.clear_buffer()
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
                     intent_transcript = ""
                     if reply_started_at is not None:
                         call_diag["last_live_turn_ms"] = int(
