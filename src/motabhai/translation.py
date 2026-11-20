@@ -1273,6 +1273,7 @@ class TranslationCallManager:
         speaker_voice = call.caller_voice if side == "caller" else call.recipient_voice
         input_resampler = Resampler(source_leg.sample_rate, 16000)
         output_resampler = Resampler(24000, target_leg.sample_rate)
+        passthrough_resampler = Resampler(source_leg.sample_rate, target_leg.sample_rate)
         frame_size = 3200  # 100 ms at 16 kHz mono PCM16.
         target_side = "recipient" if side == "caller" else "caller"
         partial = bytearray()
@@ -1282,7 +1283,7 @@ class TranslationCallManager:
         except ImportError:
             voice_activity = None
 
-        audio_queue = asyncio.Queue(maxsize=150)
+        audio_queue = asyncio.Queue(maxsize=200)
 
         async def audio_sender_worker():
             """Continuously send audio to target_leg from queue without blocking websocket receives."""
@@ -1299,7 +1300,7 @@ class TranslationCallManager:
                     except (WebSocketDisconnect, WebSocketDisconnected, ConnectionError):
                         break
                     except Exception:
-                        break
+                        pass
             except asyncio.CancelledError:
                 pass
 
@@ -1332,6 +1333,16 @@ class TranslationCallManager:
 
                 raw_media = source_leg.media(event)
                 now = asyncio.get_running_loop().time()
+
+                # 3-Way Conference Live Voice:
+                # Forward human speech to the other party's phone whenever AI is NOT speaking to that party.
+                # When AI is speaking, human speech is held back so they don't interleave or break words.
+                ai_speaking_to_target = now < call.ai_speaking_until.get(target_side, 0.0)
+                if not ai_speaking_to_target:
+                    passthrough_pcm = passthrough_resampler.convert(raw_media)
+                    passthrough_pcm = audioop.mul(passthrough_pcm, 2, 0.65)
+                    if not audio_queue.full() and not call.closed.is_set():
+                        audio_queue.put_nowait(passthrough_pcm)
 
                 # Backend Mute Gate:
                 # If AI is actively delivering translation to this side's ear, mute this side's microphone
