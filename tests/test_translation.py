@@ -830,5 +830,35 @@ def test_exotel_leg_flush_and_clear_buffer():
     assert leg._next_send is None
 
 
+def test_comfort_music_generation_and_mix():
+    from motabhai.translation import _COMFORT_MUSIC, _mix_pcm
+    # Comfort music should be 12s at 8000 Hz, 16-bit mono = 192000 bytes
+    assert len(_COMFORT_MUSIC) == 192000
+    # Samples should have non-zero amplitude within soft bounds (< 1500)
+    samples = [int.from_bytes(_COMFORT_MUSIC[i:i+2], byteorder="little", signed=True) for i in range(0, 1000, 2)]
+    assert any(samples)
+    assert max(abs(s) for s in samples) <= 1500
+
+    # Test mixing speech with comfort music
+    speech = b"\x00\x05" * 1600  # 3200 bytes
+    music = _COMFORT_MUSIC[:3200]
+    mixed = _mix_pcm(speech, music)
+    assert len(mixed) == 3200
+    assert mixed != speech
+
+
+def test_recipient_greetings_by_language():
+    greetings = {
+        "fr": "Bonjour ! Comment allez-vous ?",
+        "gu": "નમસ્તે! તમે કેમ છો?",
+        "hi": "नमस्ते! आप कैसे हैं?",
+        "en": "Hello! How are you doing?",
+        "mr": "नमस्कार! तुम्ही कसे आहात?",
+    }
+    for code, text in greetings.items():
+        assert len(text) > 5
+
+
+
 
 

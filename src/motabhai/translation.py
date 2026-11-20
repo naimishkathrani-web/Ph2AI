@@ -60,6 +60,43 @@ def _language_tag(value) -> str | None:
     return _LANGUAGE_CODES.get(value.casefold().split("-", 1)[0])
 
 
+def _generate_comfort_music() -> bytes:
+    """Generate 12 seconds of gentle, low-volume pentatonic Rhodes-style chords (8 kHz, PCM16)."""
+    rate = 8000
+    chords = [
+        [261.6, 329.6, 392.0, 523.3],  # C major
+        [220.0, 261.6, 329.6, 440.0],  # A minor
+        [174.6, 220.0, 261.6, 349.2],  # F major
+        [196.0, 246.9, 293.7, 392.0],  # G major
+    ]
+    chord_duration = 3.0
+    buffer = bytearray()
+    for chord in chords:
+        num_samples = int(rate * chord_duration)
+        for i in range(num_samples):
+            t = i / rate
+            env = min(1.0, t / 0.08) * math.exp(-0.75 * t)
+            val = sum(math.sin(2 * math.pi * note * t) for note in chord)
+            sample_val = int(val * 85 * env)  # Amplitude ~ 340 (soft, audible, never clipping)
+            buffer.extend(struct.pack("<h", max(-32768, min(32767, sample_val))))
+    return bytes(buffer)
+
+
+_COMFORT_MUSIC = _generate_comfort_music()
+_MUSIC_FRAME_SIZE = 3200  # 200ms at 8000 Hz, 16-bit mono
+_TOTAL_MUSIC_FRAMES = len(_COMFORT_MUSIC) // _MUSIC_FRAME_SIZE
+
+
+def _mix_pcm(speech: bytes, music: bytes) -> bytes:
+    """Mix low-volume music frame into speech without clipping."""
+    import audioop
+    min_len = min(len(speech), len(music))
+    if min_len % 2:
+        min_len -= 1
+    mixed_head = audioop.add(speech[:min_len], music[:min_len], 2)
+    return mixed_head + speech[min_len:]
+
+
 def _clean_name(value) -> str | None:
     if not isinstance(value, str):
         return None
@@ -1109,6 +1146,22 @@ class TranslationCallManager:
                 default_target = os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR")
                 call.recipient_language = call.recipient_language_override or call.recipient_language or default_target
                 call.recipient_voice = None
+
+                # Greet recipient in their language as soon as they accept
+                lang_prefix = (call.recipient_language or "en").split("-", 1)[0].lower()
+                greetings = {
+                    "fr": "Bonjour ! Comment allez-vous ?",
+                    "gu": "નમસ્તે! તમે કેમ છો?",
+                    "hi": "नमस्ते! आप कैसे हैं?",
+                    "en": "Hello! How are you doing?",
+                    "mr": "नमस्कार! तुम्ही कसे आहात?",
+                    "ta": "வணக்கம்! நீங்கள் எப்படி இருக்கிறீர்கள்?",
+                    "te": "నమస్కారం! మీరు ఎలా ఉన్నారు?",
+                    "de": "Hallo! Wie geht es Ihnen?",
+                    "es": "¡Hola! ¿Cómo estás?",
+                }
+                recipient_greeting = greetings.get(lang_prefix, "Hello! How are you doing?")
+                await self._say(leg, client, recipient_greeting)
             if call.closed.is_set():
                 return
             call.recipient_leg = leg
@@ -1292,14 +1345,29 @@ class TranslationCallManager:
             voice_activity = None
 
         audio_queue = asyncio.Queue(maxsize=250)
+        music_frame_idx = 0
 
         async def audio_sender_worker():
             """Continuously send audio to target_leg from queue without blocking websocket receives."""
+            nonlocal music_frame_idx
             try:
                 while not call.closed.is_set():
                     try:
                         item = await asyncio.wait_for(audio_queue.get(), timeout=0.2)
                     except TimeoutError:
+                        now = asyncio.get_running_loop().time()
+                        # Play soft comfort music to target_leg while AI is listening to `side` or translating
+                        is_active_turn = (
+                            now - call.last_voice_at.get(side, 0.0) < 5.0
+                            or now < call.ai_speaking_until.get(target_side, 0.0) + 0.5
+                        )
+                        if is_active_turn and not call.closed.is_set():
+                            music_frame = _COMFORT_MUSIC[
+                                music_frame_idx * _MUSIC_FRAME_SIZE : (music_frame_idx + 1) * _MUSIC_FRAME_SIZE
+                            ]
+                            music_frame_idx = (music_frame_idx + 1) % _TOTAL_MUSIC_FRAMES
+                            with contextlib.suppress(Exception):
+                                await target_leg.send_audio(music_frame)
                         continue
                     if item is None or call.closed.is_set():
                         break
@@ -1311,6 +1379,19 @@ class TranslationCallManager:
                     if kind == "passthrough" and now < call.ai_speaking_until.get(target_side, 0.0):
                         # Drop stale passthrough audio while AI is translating
                         continue
+
+                    # While active translation or listening turn is ongoing, blend soft music under audio
+                    is_active_turn = (
+                        now - call.last_voice_at.get(side, 0.0) < 5.0
+                        or now < call.ai_speaking_until.get(target_side, 0.0) + 0.5
+                    )
+                    if is_active_turn and len(pcm_packet) >= _MUSIC_FRAME_SIZE:
+                        music_frame = _COMFORT_MUSIC[
+                            music_frame_idx * _MUSIC_FRAME_SIZE : (music_frame_idx + 1) * _MUSIC_FRAME_SIZE
+                        ]
+                        music_frame_idx = (music_frame_idx + 1) % _TOTAL_MUSIC_FRAMES
+                        pcm_packet = _mix_pcm(pcm_packet, music_frame)
+
                     try:
                         await target_leg.send_audio(pcm_packet)
                     except (WebSocketDisconnect, WebSocketDisconnected):
