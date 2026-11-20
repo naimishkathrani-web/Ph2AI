@@ -148,6 +148,33 @@ def _normalize_spoken_number(value) -> str | None:
     return normalize_e164("+" + digits) if digits else None
 
 
+def _parse_spoken_call_command(text: str) -> tuple[str | None, str | None]:
+    """Extract destination phone number and target language from a voice command if clearly present."""
+    if not isinstance(text, str) or not text.strip():
+        return None, None
+    raw = text.strip()
+
+    # 1. Look for sequences of digits (10-12 digits)
+    digits_only = "".join(ch if ch.isdigit() else " " for ch in raw)
+    destination = None
+    for token in digits_only.split():
+        if len(token) in (10, 11, 12):
+            norm = _normalize_spoken_number(token)
+            if norm:
+                destination = norm
+                break
+
+    # 2. Look for recipient language name
+    language = None
+    lower_text = raw.casefold()
+    for name, code in _LANGUAGE_NAMES.items():
+        if re.search(r"\b" + re.escape(name) + r"\b", lower_text):
+            language = code
+            break
+
+    return destination, language
+
+
 def _exotel_caller_id(value: str) -> str:
     """Format an Indian E.164 ExoPhone as the national caller ID Exotel expects."""
     normalized = normalize_e164(value)
@@ -538,7 +565,7 @@ class TranslationCallManager:
         self, websocket: WebSocket, caller_leg: ExotelLeg, *, caller_phone: str | None,
         caller_language: str, client, call_diag: dict, call_state: dict,
     ) -> str | None:
-        """Collect call details by voice, confirm, then dial the India recipient."""
+        """Collect call details and dial recipient, matching the proven keypad flow."""
         config = None
         try:
             config = self._config()
@@ -556,105 +583,82 @@ class TranslationCallManager:
         call_diag["translation_ready"] = True
         call_diag["translated_call_stage"] = "global_processing_consent"
         call_diag["global_processing_consent"] = True
+
+        # Check spoken command or pre-set destination first
+        last_transcript = call_state.get("last_caller_transcript", "")
+        spoken_dest, spoken_lang = _parse_spoken_call_command(last_transcript)
         destination = (
             await self._consume_test_destination()
             or normalize_e164(call_state.get("pending_dial_number"))
+            or spoken_dest
         )
-        recipient_name = _clean_name(call_state.get("recipient_name")) or "your contact"
-        caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
-        caller_audio_sample = None
+
+        # Standard keypad fallback if destination was not provided
         if not destination:
             call_diag["translated_call_stage"] = "collecting_recipient_number"
-            pending_number = call_state.pop("pending_dial_number", None)
-            if pending_number:
-                fields = {"phone_number": pending_number}
-                await self._say(caller_leg, client,
-                                "I have the number. Please tell me their name and language, if you know it.")
-                extra = await self._collect_spoken_fields(
-                    websocket, caller_leg, client,
-                    "Return JSON with recipient_name and optional language. Extract only what the caller says. "
-                    "Use empty strings if not stated.",
-                )
-                fields.update(extra)
-                caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
-            else:
-                await self._say(
-                    caller_leg, client,
-                    "Tell me their name and language, then say their number, or key in the number and press pound. "
-                    "For India, key in a ten-digit mobile, or a landline city code such as 022 followed by eight digits. "
-                    "You can key in 91 before the ten-digit number. Do not enter plus. When speaking, say India and then the number.",
-                )
-                fields = await self._collect_phone_input(websocket, caller_leg, client)
-                caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
-            recipient_name = _clean_name(fields.get("recipient_name"))
-            destination = _normalize_spoken_number(fields.get("phone_number"))
-            if not destination:
-                call_diag["translated_call_stage"] = "number_not_recognized"
-                await self._say(caller_leg, client,
-                                "I didn't get that number. Please say it again, or key in the digits and press pound.")
-                fields = await self._collect_phone_input(websocket, caller_leg, client)
-                caller_audio_sample = caller_audio_sample or fields.get("_audio_sample")
-                destination = _normalize_spoken_number(fields.get("phone_number"))
-                recipient_name = _clean_name(fields.get("recipient_name"))
-                if not destination:
-                    await self._say(caller_leg, client, "I still couldn't get the number, so I didn't place the call.")
-                    return None
-            call_diag["translated_call_stage"] = "number_accepted"
-            recipient_language = _language_tag(fields.get("language"))
-            if not recipient_name:
-                await self._say(
-                    caller_leg, client,
-                    "What name should I use for them? If you know their language, mention it too; otherwise I will detect it.",
-                )
-                extra = await self._collect_spoken_fields(
-                    websocket, caller_leg, client,
-                    "Return JSON with recipient_name and optional language. Extract only what the caller says. "
-                    "Language may be a language name or BCP-47 code. Use an empty string when not stated.",
-                )
-                caller_audio_sample = caller_audio_sample or extra.get("_audio_sample")
-                recipient_name = _clean_name(extra.get("recipient_name"))
-                recipient_language = recipient_language or _language_tag(extra.get("language"))
-                if not recipient_name:
-                    await self._say(caller_leg, client, "I didn't get their name, so I didn't place the call.")
-                    return None
-        else:
-            recipient_language = None
-        try:
-            _require_destination(destination, config)
-        except RuntimeError:
-            await self._say(caller_leg, client,
-                            "For this demo I can call India or US numbers, not the Ph2AI number. I didn't place the call.")
+            await self._say(
+                caller_leg, client,
+                "Enter the destination ten-digit mobile number, then press pound.",
+            )
+            digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
+            destination = _normalize_spoken_number(digits)
+
+        if not destination:
+            call_diag["translated_call_stage"] = "number_not_recognized"
+            await self._say(caller_leg, client, "I didn't receive a valid number. We can continue with assistance.")
             return None
 
-        caller_profile = await self._detect_speaker_profile(client, caller_audio_sample or b"")
-        caller_language = _language_tag(caller_profile.get("language"))
-        caller_voice = _voice_name(caller_profile.get("voice_presentation"))
-        if not caller_language:
-            caller_language = _language_tag(await self._detect_language_from_text(
-                client, call_state.get("last_caller_transcript", "")
-            ))
-        if not caller_language:
-            caller_language = _language_tag(call_state.get("preferred_language")) or "en-IN"
+        try:
+            _require_destination(destination, config)
+        except RuntimeError as exc:
+            call_diag["translated_call_stage"] = "destination_not_allowed"
+            await self._say(caller_leg, client, f"That destination is not supported. {str(exc)}")
+            return None
+
+        # Language selection: use spoken language if stated, else prompt keypad (1..4)
+        recipient_language = spoken_lang or _language_tag(call_state.get("recipient_language"))
+        if not recipient_language:
+            await self._say(
+                caller_leg, client,
+                "Select the recipient's language. Press 1 for English, 2 for Hindi, 3 for Gujarati, or 4 for French.",
+            )
+            lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
+            lang_map = {
+                "1": "en-IN",
+                "2": "hi-IN",
+                "3": "gu-IN",
+                "4": "fr-FR",
+            }
+            recipient_language = lang_map.get(lang_choice, os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
+
+        caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
+        call_diag["translated_call_stage"] = "starting_exotel_dial"
+        effective_caller_language = _language_tag(caller_language) or "en-IN"
+
         try:
             call_id = await self.start_from_caller(
                 caller_phone=caller_phone, destination=destination,
-                caller_language=caller_language,
-                recipient_language=recipient_language or caller_language,
-                caller_name=caller_name, recipient_name=recipient_name,
+                caller_language=effective_caller_language,
+                recipient_language=recipient_language,
+                caller_name=caller_name, recipient_name="your contact",
                 recipient_language_override=recipient_language,
-                caller_voice=caller_voice,
+                caller_voice=None,
                 caller_leg=caller_leg, caller_websocket=websocket,
                 call_diag=call_diag,
             )
-        except RuntimeError:
+        except RuntimeError as exc:
+            async with self._caller_consent_bypass_lock:
+                self._caller_consent_bypass_consumed = False
+            async with self._test_destination_lock:
+                self._test_destination_consumed = False
             call_diag["translated_call_stage"] = "exotel_dial_failed"
-            await self._say(caller_leg, client,
-                            "I could not start that translated call. No translation session was opened.")
+            error_detail = call_diag.get("exotel_error_message") or str(exc) or "Exotel dial failed"
+            await self._say(caller_leg, client, f"I couldn't start that call. {error_detail}. We can continue with assistance.")
             return None
+
         call_diag["translated_call_started"] = True
         call_diag["translated_call_stage"] = "exotel_dial_started"
-        await self._say(caller_leg, client,
-                        f"Calling {recipient_name} now. Please hold while I connect you.")
+        await self._say(caller_leg, client, "Calling now. Please hold while I connect you.")
         return call_id
 
     @staticmethod
@@ -1294,11 +1298,19 @@ class TranslationCallManager:
             try:
                 while not call.closed.is_set():
                     try:
-                        pcm_packet = await asyncio.wait_for(audio_queue.get(), timeout=0.2)
+                        item = await asyncio.wait_for(audio_queue.get(), timeout=0.2)
                     except TimeoutError:
                         continue
-                    if pcm_packet is None or call.closed.is_set():
+                    if item is None or call.closed.is_set():
                         break
+                    kind, pcm_packet = item if isinstance(item, tuple) else ("ai", item)
+                    if kind == "flush":
+                        await target_leg.flush()
+                        continue
+                    now = asyncio.get_running_loop().time()
+                    if kind == "passthrough" and now < call.ai_speaking_until.get(target_side, 0.0):
+                        # Drop stale passthrough audio while AI is translating
+                        continue
                     try:
                         await target_leg.send_audio(pcm_packet)
                     except (WebSocketDisconnect, WebSocketDisconnected):
@@ -1326,20 +1338,7 @@ class TranslationCallManager:
                 if kind == "stop":
                     return
                 if kind == "dtmf":
-                    payload = event.get("dtmf") if isinstance(event.get("dtmf"), dict) else event
-                    digit = payload.get("digit") if isinstance(payload, dict) else None
-                    lang_map = {"1": "en-IN", "2": "hi-IN", "3": "gu-IN", "4": "fr-FR"}
-                    if digit in lang_map:
-                        new_lang = lang_map[digit]
-                        if side == "recipient":
-                            call.recipient_language = new_lang
-                            call.language_changed["caller"].set()
-                            print(f"[DTMF] Recipient changed language to {new_lang}", flush=True)
-                        else:
-                            call.caller_language = new_lang
-                            call.language_changed["recipient"].set()
-                            print(f"[DTMF] Caller changed language to {new_lang}", flush=True)
-                        asyncio.create_task(self._send_ack_tone(source_leg))
+                    # Mid-call DTMF language switching parked for prototype stability
                     continue
                 if kind in ("connected", "mark"):
                     continue
@@ -1358,7 +1357,7 @@ class TranslationCallManager:
                 if not ai_speaking_to_target:
                     passthrough_pcm = passthrough_resampler.convert(raw_media)
                     if not audio_queue.full() and not call.closed.is_set():
-                        audio_queue.put_nowait(passthrough_pcm)
+                        audio_queue.put_nowait(("passthrough", passthrough_pcm))
 
                 # Feed speech to Gemini for real-time translation:
                 # VAD detection: only send audio when voice is present (+ 0.8s tail) so line hiss
@@ -1394,9 +1393,12 @@ class TranslationCallManager:
                     ) + chunk_duration
 
                     if not audio_queue.full() and not call.closed.is_set():
-                        audio_queue.put_nowait(pcm)
+                        audio_queue.put_nowait(("ai", pcm))
                     key = "audio_chunks_a_to_b" if side == "caller" else "audio_chunks_b_to_a"
                     call.diagnostics[key] += 1
+                if content.turn_complete:
+                    if not audio_queue.full() and not call.closed.is_set():
+                        audio_queue.put_nowait(("flush", b""))
 
         sender_worker_task = asyncio.create_task(audio_sender_worker())
         try:
@@ -1409,8 +1411,27 @@ class TranslationCallManager:
                 source_language = call.caller_language if side == "caller" else call.recipient_language
                 source_code = source_language.split("-", 1)[0].lower() if source_language else "en"
                 is_same_lang = (source_code == language_code)
+
+                lang_display = {
+                    "en": "English", "hi": "Hindi", "gu": "Gujarati",
+                    "fr": "French", "mr": "Marathi", "ta": "Tamil",
+                    "te": "Telugu", "de": "German", "es": "Spanish",
+                }.get(language_code, language_code)
+
+                translation_prompt = (
+                    f"You are a real-time telephone voice translator translating conversation into {lang_display}. "
+                    "Translate clear, intentional speech accurately and naturally. "
+                    "CRITICAL CONSTRAINTS: "
+                    "1. Do NOT translate singing, humming, music, coughing, laughter, line noise, or filler sounds. "
+                    "2. If the speaker switches to an unsupported language, dialect, or speaks unclearly, "
+                    "remain completely silent. NEVER hallucinate, babble, or emit phonetic filler syllables "
+                    "(such as 'aa', 'ya', 'oh', or broken words). "
+                    f"3. Only speak when there is clear, meaningful speech to translate into {lang_display}."
+                )
+
                 config_args = {
                     "response_modalities": ["AUDIO"],
+                    "system_instruction": translation_prompt,
                     "translation_config": types.TranslationConfig(
                         target_language_code=language_code,
                         echo_target_language=is_same_lang,

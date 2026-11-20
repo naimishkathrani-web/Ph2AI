@@ -6,6 +6,7 @@ import pytest
 from motabhai.translation import (
     TranslationCallManager, _exotel_caller_id, _language_tag, _normalize_spoken_number,
     _require_destination, _voice_name, _consent_decision, _caller_name_from_fields,
+    _parse_spoken_call_command,
 )
 
 
@@ -703,6 +704,131 @@ def test_has_speech_detection():
         val = int(8000 * math.sin(2 * math.pi * 440 * i / 16000))
         tone.extend(struct.pack("<h", val))
     assert _has_speech(bytes(tone))
+
+
+def test_parse_spoken_call_command():
+    dest, lang = _parse_spoken_call_command("Call 9110829693 in Gujarati")
+    assert dest == "+919110829693"
+    assert lang == "gu-IN"
+
+    dest, lang = _parse_spoken_call_command("Call my son at 9110829693 and translate to French")
+    assert dest == "+919110829693"
+    assert lang == "fr-FR"
+
+    dest, lang = _parse_spoken_call_command("Please dial 919110829693 in Hindi")
+    assert dest == "+919110829693"
+    assert lang == "hi-IN"
+
+    dest, lang = _parse_spoken_call_command("Please dial 9110829693")
+    assert dest == "+919110829693"
+    assert lang is None
+
+    dest, lang = _parse_spoken_call_command("Help place translated call")
+    assert dest is None
+    assert lang is None
+
+
+def test_collect_and_start_spoken_command_fast_path(monkeypatch):
+    _enable_test_config(monkeypatch)
+    manager = TranslationCallManager()
+
+    dial_started = {}
+    async def mock_start_from_caller(**kwargs):
+        dial_started.update(kwargs)
+        return "mock-call-123"
+
+    monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
+    monkeypatch.setattr(manager, "_say", lambda *args, **kwargs: asyncio.sleep(0))
+
+    call_state = {"last_caller_transcript": "Call 9110829693 in Gujarati", "caller_name": "Naimish"}
+    call_diag = {}
+
+    call_id = asyncio.run(manager.collect_and_start(
+        websocket=object(), caller_leg=object(),
+        caller_phone="+917016899689", caller_language="en-IN",
+        client=None, call_diag=call_diag, call_state=call_state,
+    ))
+
+    assert call_id == "mock-call-123"
+    assert dial_started["destination"] == "+919110829693"
+    assert dial_started["recipient_language"] == "gu-IN"
+    assert dial_started["caller_name"] == "Naimish"
+    assert call_diag["translated_call_started"] is True
+
+
+def test_collect_and_start_keypad_fallback(monkeypatch):
+    _enable_test_config(monkeypatch)
+    manager = TranslationCallManager()
+
+    dial_started = {}
+    async def mock_start_from_caller(**kwargs):
+        dial_started.update(kwargs)
+        return "mock-call-456"
+
+    # Simulate keypad entries: 10 digits for phone, then '4' for French
+    keypad_inputs = iter(["9110829693", "4"])
+    async def mock_collect_digits(*args, **kwargs):
+        return next(keypad_inputs)
+
+    monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
+    monkeypatch.setattr(manager, "_say", lambda *args, **kwargs: asyncio.sleep(0))
+    monkeypatch.setattr(manager, "_collect_digits", mock_collect_digits)
+
+    call_state = {"last_caller_transcript": "help place translated call"}
+    call_diag = {}
+
+    call_id = asyncio.run(manager.collect_and_start(
+        websocket=object(), caller_leg=object(),
+        caller_phone="+917016899689", caller_language="en-IN",
+        client=None, call_diag=call_diag, call_state=call_state,
+    ))
+
+    assert call_id == "mock-call-456"
+    assert dial_started["destination"] == "+919110829693"
+    assert dial_started["recipient_language"] == "fr-FR"
+    assert call_diag["translated_call_started"] is True
+
+
+def test_exotel_leg_flush_and_clear_buffer():
+    import base64
+    from motabhai.server import ExotelLeg
+
+    class MockSocket:
+        def __init__(self):
+            self.sent = []
+            self.client_state = self.application_state = "CONNECTED"
+            self.closed = False
+
+        async def send_json(self, data):
+            self.sent.append(data)
+
+    socket = MockSocket()
+    leg = ExotelLeg(socket, pace_audio=False)
+    leg.start({"event": "start", "start": {
+        "stream_sid": "stream-test",
+        "media_format": {"encoding": "audio/x-raw", "sample_rate": 8000, "bit_rate": 16, "channels": 1},
+    }})
+
+    # Send 1600 bytes (100ms - less than 3200 bytes 200ms frame)
+    asyncio.run(leg.send_audio(b"\x01\x00" * 800))
+    # It should not have sent yet because buffer has not reached 3200 bytes
+    assert len(socket.sent) == 0
+
+    # Call flush: should pad with silence to 3200 bytes and send immediately
+    asyncio.run(leg.flush())
+    assert len(socket.sent) == 1
+    payload = base64.b64decode(socket.sent[0]["media"]["payload"])
+    assert len(payload) == 3200
+    assert payload[:1600] == b"\x01\x00" * 800
+    assert payload[1600:] == b"\x00" * 1600
+
+    # Send partial bytes and test clear_buffer()
+    asyncio.run(leg.send_audio(b"\x02\x00" * 400))
+    assert len(leg._buffer) == 800
+    leg.clear_buffer()
+    assert len(leg._buffer) == 0
+    assert leg._next_send is None
+
 
 
 

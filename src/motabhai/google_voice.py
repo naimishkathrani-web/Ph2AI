@@ -384,6 +384,8 @@ async def _serve_live_conversation(
                                 call_diag["translation_requested"] = True
                                 call_diag["call_handoff_source"] = "dtmf_number"
                                 call_diag["dtmf_handoff"] = True
+                                output_buffer.clear()
+                                leg.clear_buffer()
                                 with contextlib.suppress(Exception):
                                     await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                                 return
@@ -426,6 +428,8 @@ async def _serve_live_conversation(
                         if translation_manager.is_call_request(intent_transcript):
                             call_diag["translation_requested"] = True
                             call_diag["call_handoff_source"] = "interim_transcription"
+                            output_buffer.clear()
+                            leg.clear_buffer()
                             with contextlib.suppress(Exception):
                                 await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                             return
@@ -443,6 +447,8 @@ async def _serve_live_conversation(
                         if translation_manager.is_call_request(intent_transcript):
                             call_diag["translation_requested"] = True
                             call_diag["call_handoff_source"] = "input_transcription"
+                            output_buffer.clear()
+                            leg.clear_buffer()
                             with contextlib.suppress(Exception):
                                 await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                             return
@@ -455,6 +461,7 @@ async def _serve_live_conversation(
                         reply_started_at = input_final_at
                 if content.interrupted:
                     output_buffer.clear()
+                    leg.clear_buffer()
                     output_resampler = Resampler(24000, leg.sample_rate)
                     with contextlib.suppress(Exception):
                         await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
@@ -891,6 +898,9 @@ async def serve_google_call(
                     if translation_manager and translation_manager.is_ready() and translation_manager.is_call_request(transcript):
                         call_state["last_caller_transcript"] = transcript[:500]
                         call_diag["translation_requested"] = True
+                        leg.clear_buffer()
+                        with contextlib.suppress(Exception):
+                            await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
                         return
                     call_diag["last_model_ms"] = int((loop.time() - model_started) * 1000)
                     call_diag["model_session_started"] = True

@@ -216,8 +216,14 @@ class ExotelLeg:
                 if self._closing or self.closed:
                     raise ConnectionError("Media leg is closed")
                 loop = asyncio.get_running_loop()
-                if self._pace_audio and self._next_send is not None:
-                    await asyncio.sleep(max(0, self._next_send - loop.time()))
+                if self._pace_audio:
+                    now = loop.time()
+                    if self._next_send is None or now - self._next_send > 0.4:
+                        self._next_send = now + .2
+                    else:
+                        if self._next_send > now:
+                            await asyncio.sleep(self._next_send - now)
+                        self._next_send += .2
                 packet = bytes(self._buffer[:size])
                 del self._buffer[:size]
                 try:
@@ -226,10 +232,43 @@ class ExotelLeg:
                         "media": {"payload": base64.b64encode(packet).decode("ascii")},
                     })
                     self.sent_bytes += len(packet)
-                    self._next_send = loop.time() + .2
                 except Exception as exc:
                     self.closed = True
                     raise ConnectionError(f"Media leg send failed: {exc}") from exc
+
+    def clear_buffer(self):
+        """Discard unpacketized audio and reset pacing anchor."""
+        self._buffer.clear()
+        self._next_send = None
+
+    async def flush(self):
+        """Send any remaining partial buffered PCM padded with silence to 200ms."""
+        if self._closing or self.closed or not self.stream_sid:
+            return
+        async with self._lock:
+            if not self._buffer:
+                return
+            size = self.sample_rate * 2 // 5
+            tail = bytes(self._buffer).ljust(size, b"\x00")
+            self._buffer.clear()
+            loop = asyncio.get_running_loop()
+            if self._pace_audio:
+                now = loop.time()
+                if self._next_send is None or now - self._next_send > 0.4:
+                    self._next_send = now + .2
+                else:
+                    if self._next_send > now:
+                        await asyncio.sleep(self._next_send - now)
+                    self._next_send += .2
+            try:
+                await self.websocket.send_json({
+                    "event": "media", "stream_sid": self.stream_sid,
+                    "media": {"payload": base64.b64encode(tail).decode("ascii")},
+                })
+                self.sent_bytes += len(tail)
+            except Exception as exc:
+                self.closed = True
+                raise ConnectionError(f"Media leg send failed: {exc}") from exc
 
     async def close(self):
         if self.closed:
