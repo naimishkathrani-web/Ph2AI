@@ -564,7 +564,11 @@ async def _serve_live_conversation(
         responder = asyncio.create_task(receive_gemini(), name="gemini-live-audio-responder")
         done, pending = await asyncio.wait({reader, responder}, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
-            task.result()
+            if call_diag.get("translation_requested"):
+                with contextlib.suppress(Exception):
+                    task.result()
+            else:
+                task.result()
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
@@ -1106,13 +1110,14 @@ async def serve_google_call(
                         except WebSocketDisconnect:
                             raise
                         except Exception as exc:
-                            # If setup fails before caller audio is consumed,
-                            # continue on the existing turn-based path.
-                            if call_diag["media_events_received"]:
+                            if call_diag.get("translation_requested"):
+                                pass
+                            elif call_diag["media_events_received"]:
                                 raise
-                            call_diag["live_fallback"] = type(exc).__name__[:48]
-                            live_failed = True
-                            break
+                            else:
+                                call_diag["live_fallback"] = type(exc).__name__[:48]
+                                live_failed = True
+                                break
 
                         if call_diag["translation_requested"] and translation_manager:
                             try:

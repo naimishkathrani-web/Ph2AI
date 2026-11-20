@@ -984,6 +984,94 @@ def test_earcon_and_floor_locking_fields():
     assert call.silence_frames_sent == {"caller": 0, "recipient": 0}
 
 
+def test_collect_and_start_spoken_language_french(monkeypatch):
+    """Verify that when caller speaks 'French' after language prompt, it parses to fr-FR without hanging."""
+    _enable_test_config(monkeypatch)
+    manager = TranslationCallManager()
+
+    dial_started = {}
+    async def mock_start_from_caller(**kwargs):
+        dial_started.update(kwargs)
+        return "mock-call-french"
+
+    spoken_prompts = []
+    async def mock_say(_leg, _client, text):
+        spoken_prompts.append(text)
+
+    # Mock _capture_spoken_audio returning audio bytes representing "French"
+    async def mock_capture_audio(*args, **kwargs):
+        return b"fake-french-audio"
+
+    # Mock _extract_spoken_language returning "fr-FR"
+    async def mock_extract_lang(_client, audio):
+        if audio == b"fake-french-audio":
+            return "fr-FR"
+        return None
+
+    monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
+    monkeypatch.setattr(manager, "_say", mock_say)
+    monkeypatch.setattr(manager, "_capture_spoken_audio", mock_capture_audio)
+    monkeypatch.setattr(TranslationCallManager, "_extract_spoken_language", mock_extract_lang)
+
+    call_state = {"last_caller_transcript": "connect me with my son on live translation call", "caller_name": "Naimish"}
+    call_diag = {}
+
+    call_id = asyncio.run(manager.collect_and_start(
+        websocket=object(), caller_leg=object(),
+        caller_phone="+917016899689", caller_language="en-IN",
+        client=None, call_diag=call_diag, call_state=call_state,
+    ))
+
+    assert call_id == "mock-call-french"
+    assert dial_started["destination"] == "+918320556026"
+    assert dial_started["recipient_language"] == "fr-FR"
+    assert any("What language would your son prefer" in p for p in spoken_prompts)
+    assert any("Connecting your call to Son in French" in p for p in spoken_prompts)
+
+
+def test_collect_and_start_keypad_number_then_asks_name_and_lang(monkeypatch):
+    """Verify that entering digits on keypad prompts for name and preferred language."""
+    _enable_test_config(monkeypatch)
+    manager = TranslationCallManager()
+
+    dial_started = {}
+    async def mock_start_from_caller(**kwargs):
+        dial_started.update(kwargs)
+        return "mock-call-keypad-flow"
+
+    spoken_prompts = []
+    async def mock_say(_leg, _client, text):
+        spoken_prompts.append(text)
+
+    # Keypad phone number collection returns digits
+    async def mock_collect_phone_input(*args, **kwargs):
+        return {"digits": "8320556026"}
+
+    # Next _capture_spoken_audio returns dtmf '4' for French
+    async def mock_capture_audio(*args, **kwargs):
+        return "4"
+
+    monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
+    monkeypatch.setattr(manager, "_say", mock_say)
+    monkeypatch.setattr(manager, "_collect_phone_input", mock_collect_phone_input)
+    monkeypatch.setattr(manager, "_capture_spoken_audio", mock_capture_audio)
+
+    call_state = {"last_caller_transcript": "connect me with live translation", "caller_name": "Naimish"}
+    call_diag = {}
+
+    call_id = asyncio.run(manager.collect_and_start(
+        websocket=object(), caller_leg=object(),
+        caller_phone="+917016899689", caller_language="en-IN",
+        client=None, call_diag=call_diag, call_state=call_state,
+    ))
+
+    assert call_id == "mock-call-keypad-flow"
+    assert dial_started["destination"] == "+918320556026"
+    assert dial_started["recipient_language"] == "fr-FR"
+    assert any("Got the number! What is their name" in p for p in spoken_prompts)
+
+
+
 
 
 

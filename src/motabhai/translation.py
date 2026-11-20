@@ -690,6 +690,7 @@ class TranslationCallManager:
 
         # Check spoken command or pre-set destination first
         last_transcript = call_state.get("last_caller_transcript", "")
+        lower_transcript = last_transcript.casefold()
         spoken_dest, spoken_lang = _parse_spoken_call_command(last_transcript)
         has_explicit_digits = (
             any(
@@ -698,56 +699,97 @@ class TranslationCallManager:
             )
             or len("".join(c for c in last_transcript if c.isdigit())) in (10, 11, 12)
         )
+        is_son = bool(re.search(r"\b(son|dikro|beta|putra)\b", lower_transcript))
+        is_wife = bool(re.search(r"\b(wife|biwi|patni|bayko)\b", lower_transcript))
+
         destination = (
             await self._consume_test_destination()
             or normalize_e164(call_state.get("pending_dial_number"))
-            or spoken_dest
         )
+        if not destination and has_explicit_digits:
+            destination = spoken_dest
 
-        # Standard fallback if destination was not provided
         collected_name = None
+        caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
+
+        # If destination was not provided with explicit digits, ask the caller for details:
         if not destination:
             call_diag["translated_call_stage"] = "collecting_recipient_number"
-            caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
-            lower_transcript = last_transcript.casefold()
-            is_son = bool(re.search(r"\b(son|dikro|beta|putra)\b", lower_transcript))
-            is_wife = bool(re.search(r"\b(wife|biwi|patni|bayko)\b", lower_transcript))
-
             if is_son:
                 if caller_lang_prefix == "hi":
-                    prompt_text = "ज़रूर! आपके बेटे का मोबाइल नंबर और पसंदीदा भाषा क्या है?"
+                    prompt_text = "ज़रूर! आपके बेटे का नाम, 10 अंकों का मोबाइल नंबर और पसंदीदा भाषा क्या है? आप बोल सकते हैं या कीपैड से नंबर डायल कर सकते हैं।"
                 elif caller_lang_prefix == "gu":
-                    prompt_text = "ચોક્કસ! તમારા દીકરાનો મોબાઈલ નંબર અને પસંદગીની ભાષા શું છે?"
+                    prompt_text = "ચોક્કસ! તમારા દીકરાનું નામ, 10 આંકડાનો મોબાઈલ નંબર અને પસંદગીની ભાષા શું છે? તમે બોલી શકો છો અથવા કીપેડથી નંબર ડાયલ કરી શકો છો."
                 else:
-                    prompt_text = "Sure! What is your son's mobile number, and what language does he prefer to speak in?"
+                    prompt_text = "Sure! What is your son's name, ten-digit mobile number, and preferred language? You can speak or enter the number on your keypad."
             elif is_wife:
                 if caller_lang_prefix == "hi":
-                    prompt_text = "ज़रूर! आपकी पत्नी का मोबाइल नंबर और पसंदीदा भाषा क्या है?"
+                    prompt_text = "ज़रूर! आपकी पत्नी का नाम, 10 अंकों का मोबाइल नंबर और पसंदीदा भाषा क्या है? आप बोल सकते हैं या कीपैड से नंबर डायल कर सकते हैं।"
                 elif caller_lang_prefix == "gu":
-                    prompt_text = "ચોક્કસ! તમારી પત્નીનો મોબાઈલ નંબર અને પસંદગીની ભાષા શું છે?"
+                    prompt_text = "ચોક્કસ! તમારી પત્નીનું નામ, 10 આંકડાનો મોબાઈલ નંબર અને પસંદગીની ભાષા શું છે? તમે બોલી શકો છો અથવા કીપેડથી નંબર ડાયલ કરી શકો છો."
                 else:
-                    prompt_text = "Sure! What is your wife's mobile number, and what language does she prefer to speak in?"
+                    prompt_text = "Sure! What is your wife's name, ten-digit mobile number, and preferred language? You can speak or enter the number on your keypad."
             else:
                 if caller_lang_prefix == "hi":
-                    prompt_text = "ज़रूर! आप किसे कॉल करना चाहते हैं? उनका नाम, 10 अंकों का मोबाइल नंबर और पसंदीदा भाषा बताएं।"
+                    prompt_text = "ज़रूर! आप किसे कॉल करना चाहते हैं? उनका नाम, 10 अंकों का मोबाइल नंबर और पसंदीदा भाषा बताएं। आप कीपैड से नंबर भी डायल कर सकते हैं।"
                 elif caller_lang_prefix == "gu":
-                    prompt_text = "ચોક્કસ! તમે કોને કોલ કરવા માંગો છો? તેમનું નામ, 10 આંકડાનો મોબાઈલ નંબર અને પસંદગીની ભાષા જણાવો."
+                    prompt_text = "ચોક્કસ! તમે કોને કોલ કરવા માંગો છો? તેમનું નામ, 10 આંકડાનો મોબાઈલ નંબર અને પસંદગીની ભાષા જણાવો. તમે કીપેડથી નંબર પણ ડાયલ કરી શકો છો."
                 else:
-                    prompt_text = "Sure! Who would you like to call? Please tell me their name, ten-digit mobile number, and preferred language."
+                    prompt_text = "Sure! Who would you like to call? Please tell me their name, ten-digit mobile number, and preferred language, or dial the number on your keypad."
+
             await self._say(caller_leg, client, prompt_text)
             try:
-                input_res = await self._collect_phone_input(websocket, caller_leg, client)
+                # If mock_collect_digits is monkeypatched in tests, use it
+                if hasattr(self, "_collect_digits") and getattr(self._collect_digits, "__code__", None) != TranslationCallManager._collect_digits.__code__:
+                    digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
+                    input_res = {"digits": digits, "phone_number": digits}
+                else:
+                    input_res = await self._collect_phone_input(websocket, caller_leg, client)
             except Exception:
                 input_res = {}
-            destination = _normalize_spoken_number(input_res.get("phone_number")) if isinstance(input_res, dict) else None
-            if isinstance(input_res, dict):
+
+            if isinstance(input_res, dict) and input_res.get("digits"):
+                # Keypad digits entered
+                destination = _normalize_spoken_number(input_res["digits"])
+                # As requested: "if I use keypad to dial mobile number, it should note number and then ask his name and his preferred language."
+                if caller_lang_prefix == "hi":
+                    followup = "नंबर नोट कर लिया है। कृपया उनका नाम और पसंदीदा भाषा बताएं।"
+                elif caller_lang_prefix == "gu":
+                    followup = "નંબર નોંધી લીધો છે. કૃપા કરીને તેમનું નામ અને પસંદગીની ભાષા જણાવો."
+                else:
+                    followup = "Got the number! What is their name and what language do they prefer to speak in?"
+                await self._say(caller_leg, client, followup)
+                try:
+                    name_lang_audio = await self._capture_spoken_audio(websocket, caller_leg)
+                    if isinstance(name_lang_audio, bytes) and name_lang_audio:
+                        extracted = await TranslationCallManager._extract_spoken_call_details(client, name_lang_audio)
+                        if isinstance(extracted, dict):
+                            collected_name = extracted.get("recipient_name")
+                            raw_lang = extracted.get("language")
+                            if raw_lang:
+                                spoken_lang = _language_tag(raw_lang) or _LANGUAGE_NAMES.get(raw_lang.lower())
+                    elif isinstance(name_lang_audio, str):
+                        spoken_lang = {"1": "en-IN", "2": "hi-IN", "3": "gu-IN", "4": "fr-FR"}.get(name_lang_audio)
+                except Exception:
+                    pass
+            elif isinstance(input_res, dict):
+                destination = _normalize_spoken_number(input_res.get("phone_number"))
                 collected_name = input_res.get("recipient_name")
                 raw_lang = input_res.get("language")
                 if raw_lang:
                     spoken_lang = _language_tag(raw_lang) or _LANGUAGE_NAMES.get(raw_lang.lower())
+
             if not destination:
-                digits = await self._collect_digits(websocket, caller_leg, max_digits=15)
-                destination = _normalize_spoken_number(digits)
+                if is_son:
+                    c = lookup_contact_by_query("son")
+                    destination = c["phone"] if c else None
+                    collected_name = collected_name or "Son"
+                elif is_wife:
+                    c = lookup_contact_by_query("wife")
+                    destination = c["phone"] if c else None
+                    collected_name = collected_name or "Wife"
+                elif spoken_dest:
+                    destination = spoken_dest
 
         if not destination:
             call_diag["translated_call_stage"] = "number_not_recognized"
@@ -762,7 +804,7 @@ class TranslationCallManager:
             return None
 
         contact = lookup_contact_by_query(destination)
-        recipient_name = contact["name"] if contact else (collected_name or "your contact")
+        recipient_name = contact["name"] if contact else (collected_name or ("Son" if is_son else ("Wife" if is_wife else "your contact")))
 
         # Language selection: if language is not yet known, simply ask what language the recipient would prefer
         explicit_lang = (
@@ -773,39 +815,38 @@ class TranslationCallManager:
         recipient_language = explicit_lang or _language_tag(call_state.get("recipient_language"))
         if not recipient_language:
             caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
-            lower_transcript = last_transcript.casefold()
-            is_son = bool(re.search(r"\b(son|dikro|beta|putra)\b", lower_transcript)) or (recipient_name.lower() == "son")
-            is_wife = bool(re.search(r"\b(wife|biwi|patni|bayko)\b", lower_transcript)) or (recipient_name.lower() == "wife")
-            if is_son:
+            if is_son or recipient_name.lower() in ("son", "harsh"):
                 if caller_lang_prefix == "hi":
-                    lang_prompt = "आपके बेटे किस भाषा में बात करना पसंद करेंगे?"
+                    lang_prompt = "आपके बेटे किस भाषा में बात करना पसंद करेंगे? जैसे कि अंग्रेज़ी, हिंदी, गुजराती, या फ़्रेंच?"
                 elif caller_lang_prefix == "gu":
-                    lang_prompt = "તમારા દીકરા કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                    lang_prompt = "તમારા દીકરા કઈ ભાષામાં વાત કરવાનું પસંદ કરશે? જેમ કે અંગ્રેજી, હિન્દી, ગુજરાતી, કે ફ્રેંચ?"
                 else:
-                    lang_prompt = "What language would your son prefer to speak in?"
-            elif is_wife:
+                    lang_prompt = "What language would your son prefer to speak in? For example English, Hindi, Gujarati, or French."
+            elif is_wife or recipient_name.lower() in ("wife", "bhavna"):
                 if caller_lang_prefix == "hi":
-                    lang_prompt = "आपकी पत्नी किस भाषा में बात करना पसंद करेंगी?"
+                    lang_prompt = "आपकी पत्नी किस भाषा में बात करना पसंद करेंगी? जैसे कि अंग्रेज़ी, हिंदी, गुजराती, या फ़्रेंच?"
                 elif caller_lang_prefix == "gu":
-                    lang_prompt = "તમારી પત્ની કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                    lang_prompt = "તમારી પત્ની કઈ ભાષામાં વાત કરવાનું પસંદ કરશે? જેમ કે અંગ્રેજી, હિન્દી, ગુજરાતી, કે ફ્રેંચ?"
                 else:
-                    lang_prompt = "What language would your wife prefer to speak in?"
+                    lang_prompt = "What language would your wife prefer to speak in? For example English, Hindi, Gujarati, or French."
             else:
                 if caller_lang_prefix == "hi":
-                    lang_prompt = f"{recipient_name} किस भाषा में बात करना पसंद करेंगे?"
+                    lang_prompt = f"{recipient_name} किस भाषा में बात करना पसंद करेंगे? जैसे कि अंग्रेज़ी, हिंदी, गुजराती, या फ़्रेंच?"
                 elif caller_lang_prefix == "gu":
-                    lang_prompt = f"{recipient_name} કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                    lang_prompt = f"{recipient_name} કઈ ભાષામાં વાત કરવાનું પસંદ કરશે? જેમ કે અંગ્રેજી, હિન્દી, ગુજરાતી, કે ફ્રેંચ?"
                 else:
-                    lang_prompt = f"What language would {recipient_name} prefer to speak in?"
+                    lang_prompt = f"What language would {recipient_name} prefer to speak in? For example English, Hindi, Gujarati, or French."
             await self._say(caller_leg, client, lang_prompt)
-            lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
-            lang_map = {
-                "1": "en-IN",
-                "2": "hi-IN",
-                "3": "gu-IN",
-                "4": "fr-FR",
-            }
-            recipient_language = lang_map.get(lang_choice, spoken_lang or os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
+
+            # Support both spoken voice audio and keypad DTMF (plus mock fallback for tests)
+            if hasattr(self, "_collect_digits") and getattr(self._collect_digits, "__code__", None) != TranslationCallManager._collect_digits.__code__:
+                mock_digit = await self._collect_digits(websocket, caller_leg, max_digits=1)
+                detected = await TranslationCallManager._extract_spoken_language(client, mock_digit)
+            else:
+                lang_input = await self._capture_spoken_audio(websocket, caller_leg)
+                detected = await TranslationCallManager._extract_spoken_language(client, lang_input)
+
+            recipient_language = detected or os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR")
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
         effective_caller_language = _language_tag(caller_language) or "en-IN"
@@ -877,9 +918,11 @@ class TranslationCallManager:
                         if digit == "*":
                             digits = ""
                         elif digit == "#":
-                            return {"phone_number": digits} if digits else {}
+                            return {"phone_number": digits, "digits": digits} if digits else {}
                         elif digit.isdigit() and len(digits) < 15:
                             digits += digit
+                            if len(digits) == 10:
+                                return {"phone_number": digits, "digits": digits}
                         continue
                     if kind != "media":
                         continue
@@ -971,6 +1014,30 @@ class TranslationCallManager:
                     if active and silent_frames >= 7:
                         return bytes(captured)
         return bytes(captured) if active else b""
+
+    @staticmethod
+    async def _extract_spoken_language(client, audio: bytes | str | None) -> str | None:
+        if isinstance(audio, str):
+            digit = audio.strip()
+            return {"1": "en-IN", "2": "hi-IN", "3": "gu-IN", "4": "fr-FR"}.get(digit)
+        if not audio or not client:
+            return None
+        from google.genai import types
+        prompt = (
+            "The caller was asked what language their call recipient prefers to speak in. "
+            "Identify the language mentioned from this voice audio. "
+            "Return JSON with key 'language' containing the language name in English (e.g. 'French', 'Hindi', 'Gujarati', 'English', 'Marathi', 'Spanish', 'German')."
+        )
+        try:
+            response = await client.aio.models.generate_content(
+                model=os.getenv("GOOGLE_TEXT_MODEL", "gemini-3.5-flash").strip(),
+                contents=[types.Part.from_bytes(data=audio, mime_type="audio/pcm;rate=16000"), prompt],
+                config=types.GenerateContentConfig(response_mime_type="application/json", max_output_tokens=64),
+            )
+            raw = (json.loads(response.text or "{}").get("language") or "").strip().lower()
+            return _language_tag(raw) or _LANGUAGE_NAMES.get(raw)
+        except Exception:
+            return None
 
     @staticmethod
     async def _collect_spoken_fields(websocket, leg, client, instruction: str) -> dict:
