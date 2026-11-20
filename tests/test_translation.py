@@ -839,7 +839,7 @@ def test_collect_and_start_prompts_for_language_when_unspecified(monkeypatch):
     assert dial_started["destination"] == "+918320556026"
     assert dial_started["recipient_language"] == "gu-IN"
     # Verify that language prompt was spoken to the caller
-    assert any("Select the recipient's language" in p or "What language does your recipient speak" in p for p in spoken_prompts)
+    assert any("What language" in p or "Select the recipient" in p for p in spoken_prompts)
     # Verify recipient announcement was spoken before connecting
     assert any("Connecting your call to Son in Gujarati" in p for p in spoken_prompts)
 
