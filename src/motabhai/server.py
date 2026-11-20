@@ -322,6 +322,14 @@ def create_app(settings: Settings | None = None):
 
     app = FastAPI(title="Ph2AI Voice Service", docs_url=None,
                   redoc_url=None, openapi_url=None, lifespan=lifespan)
+    from starlette.middleware.cors import CORSMiddleware
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["GET", "OPTIONS"],
+        allow_headers=["*"],
+    )
     app.state.registry = registry
     app.state.translation_manager = translation_manager
     app.include_router(sms_router)

@@ -1,0 +1,29 @@
+[req]
+default_bits        = 2048
+default_keyfile     = ph2ai.key
+distinguished_name  = req_distinguished_name
+req_extensions      = req_ext
+x509_extensions     = v3_ca
+prompt              = no
+
+[req_distinguished_name]
+C  = IN
+ST = Gujarat
+L  = Ahmedabad
+O  = Shreeji Enterprise Services
+OU = Ph2AI Telephony Labs
+CN = ph2ai.shreejientserv.in
+
+[req_ext]
+subjectAltName = @alt_names
+
+[v3_ca]
+subjectAltName = @alt_names
+basicConstraints = CA:FALSE
+keyUsage = nonRepudiation, digitalSignature, keyEncipherment
+
+[alt_names]
+DNS.1   = ph2ai.shreejientserv.in
+DNS.2   = *.shreejientserv.in
+DNS.3   = shreejientserv.in
+DNS.4   = localhost

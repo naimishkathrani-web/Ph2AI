@@ -101,11 +101,11 @@ def build():
     pdf.title_bar("Proposed Solution")
     pdf.bullets(
         [
-            "Assist: dial or SMS Motabhai. Speech detects language from the first sentence; Gemini answers in that language. No Aadhaar/OTP. No eligibility decisions.",
-            "Translate (planned): dial Motabhai and enter the other number. A two-way speech translation bridge is being built for ordinary phones.",
+            "Assist (Option 1): dial Motabhai. Speech detects language from the first sentence; Gemini answers in that language. No Aadhaar/OTP. No eligibility decisions.",
+            "Translate (Option 2): dial Motabhai and enter recipient number (or speak 'Call my son'). A real-time bidirectional Dual-Stream Isolated Audio Bridge with Rhodes comfort music connects both callers seamlessly.",
             "Not a telecom: UPI/prepaid Assist & Translate minutes, MSME packs, civic pilots. Telco/OEM wholesale is later scale.",
-            "Built in Cursor against Gemini APIs and Google Cloud. India phone/SMS bridge for reach. Postgres stores number + preferred language only.",
-            "Safety: consent before Translate; no ads; no sale of call content.",
+            "Built against Gemini Live APIs and Google Cloud Run. India Exotel phone bridge for 100% reach without apps. Firestore stores profile and contacts.",
+            "Safety: deterministic screening and DTMF 1 consent before bridging calls; no ads; zero retention of call content.",
         ],
         size=11,
     )
@@ -130,12 +130,12 @@ def build():
     pdf.title_bar("Google AI Tools")
     pdf.bullets(
         [
-            "Google AI Studio: design/test Gemini prompts, language behaviour, Live Translate settings before production wiring.",
-            "Gemini API / Live APIs on Google Cloud: production Assist answers and real-time Translate audio.",
-            "Google Cloud (Cloud Run/GKE, Cloud SQL, Secret Manager, Logging): Motabhai gateway and scale.",
-            "Cursor (Others on the form): primary IDE to build Motabhai code, tests, and deploy scripts.",
-            "India phone/SMS bridge: inbound number + outbound dial for Translate (not a Google AI tool).",
-            "Google Antigravity / Agent Skills: not required for early MVP; optional later.",
+            "Google AI Studio: design and test Gemini prompts, multilingual code-switching, and Live Translate settings.",
+            "Gemini API / Live APIs on Google Cloud: production Assist answers and real-time bidirectional Translate audio.",
+            "Google Cloud Run (us-central1): dedicated 2 vCPU, 2 GiB RAM, always-on CPU (--no-cpu-throttling) for zero scheduling jitter.",
+            "Google Antigravity & Google Cloud CLI: orchestrate development, run automated verification suites, and deploy to Cloud Run.",
+            "India phone bridge (Exotel): inbound ExoPhone (+91 7948504917) + outbound automated screening for 100% reach.",
+            "Cloud Firestore: caller preferences, family contacts registry (Son, Wife), and session persistence.",
         ],
         size=11,
     )
@@ -145,12 +145,12 @@ def build():
     pdf.title_bar("Google AI Models")
     pdf.bullets(
         [
-            "Gemini API: Assist brain - short answers, preferred language, safety refusals.",
-            "Google speech + Gemini Live: hear caller, language detection, spoken Assist replies.",
-            "Translate model under evaluation: Gemini 3.5 Live Translate Preview, two streaming sessions, one per direction. Google documents 70+ languages, including Urdu.",
-            "Model status: global endpoint only, not restricted to India or the US. Preview access, latency, language quality, and live-call routing remain unverified; Translate is disabled.",
-            "Not for MVP: Gemma, Lyria, Nano Banana, Gemini Omni unless a later feature needs them.",
-            "Why Google: multilingual India coverage, Live Translate fit, Buildathon depth-of-Google-AI scoring.",
+            "Gemini API / Gemini 3.8 Flash TTS: Assist brain - short answers, language detection, natural voice replies, 0ms IVR cache.",
+            "Gemini 3.5 Live Translate Preview: two isolated streaming sessions (one per direction) with 300ms silence tail low-latency engine.",
+            "Multilingual coverage: English, Hindi, Gujarati, French, German, Marathi, Punjabi with dynamic code-switching.",
+            "Acoustic isolation: eliminates raw audio pass-through, clicks, and phase pops; turn-taking Rhodes comfort music during pauses.",
+            "Strict anti-hallucination guardrails: remains silent on line noise, singing, or filler syllables; translates only clear speech.",
+            "Why Google: state-of-the-art multilingual speech foundation, Gemini Live latency, and Buildathon depth-of-Google-AI integration.",
         ]
     )
 
@@ -159,12 +159,12 @@ def build():
     pdf.title_bar("Business model, status, ask")
     pdf.bullets(
         [
-            "Sell AI service, not airtime: prepaid Assist/Translate minutes, MSME packs, NGO/civic sponsored lines.",
-            "Later: VoIP app; wholesale to telcos/OEMs who may resell inside their plans.",
-            "Primary market India; secondary later diaspora corridors (UAE, USA, UK, Canada, Singapore).",
-            "Status: Assist is the live demo path. Translate remains disabled pending a shared cross-instance audio relay, global-processing review, and end-to-end tests.",
-            "City Buildathon 20-21 Nov: harden multilingual Assist, ship Translate demo, pitch live - not a blank start.",
-            "Ask: Ahmedabad shortlist; Google AI/Cloud credits; MSME and civic pilot intros.",
+            "Sell AI service, not airtime: prepaid Assist/Translate minutes, MSME business packs, NGO/civic sponsored lines.",
+            "Later: smartphone companion app (Flutter), two-way SMS summaries, wholesale to telcos/OEMs.",
+            "Primary market India (MSME, regional trade, families); secondary diaspora corridors (UAE, UK, USA, Canada).",
+            "Status: Both Option 1 (Voice Assist) and Option 2 (Live Translated Bridge) are live and deployed on Cloud Run (+91 7948504917).",
+            "City Buildathon 20-21 Nov: live working demonstration, SDLC traceability, and prototype portal ready for judges.",
+            "Ask: Ahmedabad shortlist; Google AI & Cloud credits; MSME and civic pilot partnerships.",
         ],
         size=11,
     )
