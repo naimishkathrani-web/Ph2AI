@@ -816,10 +816,9 @@ def test_collect_and_start_prompts_for_language_when_unspecified(monkeypatch):
     async def mock_say(_leg, _client, text):
         spoken_prompts.append(text)
 
-    # Keypad input '8320556026' for phone, then '3' for Gujarati
-    keypad_inputs = iter(["8320556026", "3"])
+    # Keypad input '3' for Gujarati
     async def mock_collect_digits(*args, **kwargs):
-        return next(keypad_inputs)
+        return "3"
 
     monkeypatch.setattr(manager, "start_from_caller", mock_start_from_caller)
     monkeypatch.setattr(manager, "_say", mock_say)

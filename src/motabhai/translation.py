@@ -701,7 +701,7 @@ class TranslationCallManager:
         destination = (
             await self._consume_test_destination()
             or normalize_e164(call_state.get("pending_dial_number"))
-            or (spoken_dest if has_explicit_digits else None)
+            or spoken_dest
         )
 
         # Standard fallback if destination was not provided
@@ -761,6 +761,9 @@ class TranslationCallManager:
             await self._say(caller_leg, client, f"That destination is not supported. {str(exc)}")
             return None
 
+        contact = lookup_contact_by_query(destination)
+        recipient_name = contact["name"] if contact else (collected_name or "your contact")
+
         # Language selection: if language is not yet known, simply ask what language the recipient would prefer
         explicit_lang = (
             spoken_lang
@@ -770,12 +773,30 @@ class TranslationCallManager:
         recipient_language = explicit_lang or _language_tag(call_state.get("recipient_language"))
         if not recipient_language:
             caller_lang_prefix = (caller_language or "en").split("-", 1)[0].lower()
-            if caller_lang_prefix == "hi":
-                lang_prompt = "प्राप्तकर्ता किस भाषा में बात करना पसंद करेंगे?"
-            elif caller_lang_prefix == "gu":
-                lang_prompt = "સામેવાળા વ્યક્તિ કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+            lower_transcript = last_transcript.casefold()
+            is_son = bool(re.search(r"\b(son|dikro|beta|putra)\b", lower_transcript)) or (recipient_name.lower() == "son")
+            is_wife = bool(re.search(r"\b(wife|biwi|patni|bayko)\b", lower_transcript)) or (recipient_name.lower() == "wife")
+            if is_son:
+                if caller_lang_prefix == "hi":
+                    lang_prompt = "आपके बेटे किस भाषा में बात करना पसंद करेंगे?"
+                elif caller_lang_prefix == "gu":
+                    lang_prompt = "તમારા દીકરા કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                else:
+                    lang_prompt = "What language would your son prefer to speak in?"
+            elif is_wife:
+                if caller_lang_prefix == "hi":
+                    lang_prompt = "आपकी पत्नी किस भाषा में बात करना पसंद करेंगी?"
+                elif caller_lang_prefix == "gu":
+                    lang_prompt = "તમારી પત્ની કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                else:
+                    lang_prompt = "What language would your wife prefer to speak in?"
             else:
-                lang_prompt = "What language would your recipient prefer to speak in?"
+                if caller_lang_prefix == "hi":
+                    lang_prompt = f"{recipient_name} किस भाषा में बात करना पसंद करेंगे?"
+                elif caller_lang_prefix == "gu":
+                    lang_prompt = f"{recipient_name} કઈ ભાષામાં વાત કરવાનું પસંદ કરશે?"
+                else:
+                    lang_prompt = f"What language would {recipient_name} prefer to speak in?"
             await self._say(caller_leg, client, lang_prompt)
             lang_choice = await self._collect_digits(websocket, caller_leg, max_digits=1)
             lang_map = {
@@ -785,9 +806,6 @@ class TranslationCallManager:
                 "4": "fr-FR",
             }
             recipient_language = lang_map.get(lang_choice, spoken_lang or os.getenv("MOTABHAI_TRANSLATION_RECIPIENT_LANG", "fr-FR"))
-
-        contact = lookup_contact_by_query(destination)
-        recipient_name = contact["name"] if contact else (collected_name or "your contact")
         caller_name = _clean_name(call_state.get("caller_name")) or "Naimish"
         call_diag["translated_call_stage"] = "starting_exotel_dial"
         effective_caller_language = _language_tag(caller_language) or "en-IN"
