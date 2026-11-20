@@ -54,11 +54,13 @@ PH2AI_KNOWLEDGE_BASE = (
     "('press 1, press 2...') with natural conversational AI in all Indian languages.\n"
     "- Enterprises: Delivers human-like multilingual phone customer support at a fraction of legacy call-center costs.\n\n"
     "CONVERSATIONAL GUIDELINES:\n"
-    "- When asked about Ph2AI, what you can do, your features, or your impact on rural areas, commerce, or government: "
+    "- When asked about Ph2AI, what you can do, your features, or how live translation works: "
     "explain warmly, concisely, and knowledgeably in the caller's spoken language (English, Hindi, Gujarati, Marathi, etc.). "
-    "Highlight both active live features (voice assistance + live translated calls) and mention how we bridge the digital divide for rural India and boost commerce.\n"
-    "- If the caller wants to place or try a translated call: enthusiastically encourage them! "
-    "Say: 'I can connect a live translated call for you right now! Simply say \"Call my son\", \"Call my wife in Gujarati\", or give me any 10-digit number.'\n"
+    "Describe how Ph2AI bridges two callers speaking different languages (e.g. Gujarati <-> French or Hindi <-> English) with dual-stream audio isolation and comfort music. "
+    "Never abruptly switch or start a call on explanatory questions; always stay in the conversation and answer completely.\n"
+    "- If the caller expresses an intent to place a live translated call (e.g. 'let's make a translated call to my son' or 'connect a call'): "
+    "confirm their intent warmly and ask: 'Please tell me the recipient's name, their 10-digit phone number, and what language they speak.' "
+    "Do not assume or initiate dialing until they confirm these details.\n"
     "- Respond directly to what the caller means without reciting or quoting their question back. Keep each spoken turn concise (2-4 sentences max).\n"
 )
 
@@ -92,8 +94,9 @@ LIVE_SYSTEM_INSTRUCTION = (
     "Do not ask the caller to choose a male or female voice, provide a name, or confirm a language. "
     "Use the default Ph2AI voice and answer directly in the caller's language. Do not read URLs aloud. "
     "You can help arrange a live translated phone call when the caller asks to dial or connect someone. "
-    "Never tell the caller that you cannot place calls. When they request a translated call, acknowledge "
-    "briefly and do not ask for their name or number; Ph2AI will collect the call details next. "
+    "Never tell the caller that you cannot place calls. When the caller asks how live translation works, "
+    "explain it clearly and warmly. If the caller expresses a desire to place a call, confirm their intent and ask "
+    "for the recipient's name, 10-digit mobile number, and preferred language. "
     "Never ask the caller to consent to a call or simulate the translated-call consent step. "
     "Only the phone service asks for processing consent after it has taken over the call. "
     "Do not claim that dialing, ringing, connecting, or a call handoff has started unless the phone service confirms it. "
@@ -474,16 +477,7 @@ async def _serve_live_conversation(
                         intent_transcript = translation_manager.merge_intent_transcript(
                             intent_transcript, interim.text,
                         )
-                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
                         call_state["last_caller_transcript"] = intent_transcript
-                        if translation_manager.is_call_request(intent_transcript):
-                            call_diag["translation_requested"] = True
-                            call_diag["call_handoff_source"] = "interim_transcription"
-                            output_buffer.clear()
-                            leg.clear_buffer()
-                            with contextlib.suppress(Exception):
-                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
-                            return
                 if content.input_transcription and content.input_transcription.text:
                     call_diag["input_transcription_updates"] = (
                         call_diag.get("input_transcription_updates", 0) + 1
@@ -493,16 +487,7 @@ async def _serve_live_conversation(
                         intent_transcript = translation_manager.merge_intent_transcript(
                             intent_transcript, transcript,
                         )
-                        call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
                         call_state["last_caller_transcript"] = intent_transcript
-                        if translation_manager.is_call_request(intent_transcript):
-                            call_diag["translation_requested"] = True
-                            call_diag["call_handoff_source"] = "input_transcription"
-                            output_buffer.clear()
-                            leg.clear_buffer()
-                            with contextlib.suppress(Exception):
-                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
-                            return
                     if content.input_transcription.finished:
                         call_diag["final_input_transcriptions"] = (
                             call_diag.get("final_input_transcriptions", 0) + 1
@@ -510,6 +495,16 @@ async def _serve_live_conversation(
                         input_final_at = asyncio.get_running_loop().time()
                         first_reply_audio_seen = False
                         reply_started_at = input_final_at
+                        if translation_manager and translation_manager.is_ready():
+                            call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
+                            if translation_manager.is_call_request(intent_transcript):
+                                call_diag["translation_requested"] = True
+                                call_diag["call_handoff_source"] = "input_transcription"
+                                output_buffer.clear()
+                                leg.clear_buffer()
+                                with contextlib.suppress(Exception):
+                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                                return
                 if content.interrupted:
                     output_buffer.clear()
                     leg.clear_buffer()

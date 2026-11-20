@@ -53,6 +53,12 @@ def test_call_request_detection_is_explicit_and_multilingual():
     assert detect("कॉल करो")
     assert not detect("What jobs are available today?")
     assert not detect("Tell me about phone AI")
+    assert not detect("How does live translation call work?")
+    assert not detect("Explain how translated calls work")
+    assert not detect("Tell me about live translation")
+    assert not detect("What is live translation call?")
+    assert not detect("लाइव ट्रांसलेशन कैसे काम करता है?")
+    assert not detect("લાઇવ કોલ અનુવાદ કેવી રીતે કામ કરે છે?")
 
 
 def test_call_intent_matches_split_and_rolling_live_transcriptions():

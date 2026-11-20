@@ -495,8 +495,20 @@ class TranslationCallManager:
         if not isinstance(text, str):
             return False
         normalized = " ".join(text.casefold().split())
-        # Handle natural requests to speak with a relative even when callers
-        # do not use the words "call" or "dial".
+
+        # Inquiries and explanations about how live translation works should be answered by the assistant, NOT trigger handoff.
+        if re.search(
+            r"\b(how|what|explain|tell me|detail|information|describe|kya|kaise|kevi rite|shu|samjhao|batao)\b",
+            normalized,
+        ):
+            return False
+
+        # Spoken requests often append the entire number instead of naming a relationship. Require both a call verb and a full-length number.
+        call_match = re.search(r"\b(call|dial|phone|ring)\b", normalized)
+        if call_match and sum(char.isdigit() for char in normalized[call_match.end():]) >= 10:
+            return True
+
+        # Handle natural requests to speak with a relative even when callers do not use the words 'call' or 'dial'.
         if re.search(
             r"\b(want|need|would like|wish)\b.{0,35}\b(talk|speak|chat)\b"
             r".{0,35}\b(to|with)\b.{0,35}\b(wife|husband|mother|mom|father|dad|"
@@ -504,11 +516,7 @@ class TranslationCallManager:
             normalized,
         ):
             return True
-        # Spoken requests often append the entire number instead of naming a
-        # relationship. Require both a call verb and a full-length number.
-        call_match = re.search(r"\b(call|dial|phone|ring)\b", normalized)
-        if call_match and sum(char.isdigit() for char in normalized[call_match.end():]) >= 10:
-            return True
+
         patterns = (
             r"\b(help|want|need|could you|can you)\b.{0,50}\b(call|dial|phone|ring|connect)\b",
             r"\b(call|dial|phone|ring)\b.{0,50}\b(any number|a number|this number|that number|"
@@ -526,8 +534,8 @@ class TranslationCallManager:
             r"(wife|husband|mother|mom|father|dad|son|dikro|beta|putra|friend|someone|number)\b",
             r"\b(help|bring)\b.{0,60}\b(connect|conference|call|dial)\b.{0,100}\b"
             r"(wife|husband|mother|mom|father|dad|son|dikro|beta|putra|friend|someone|number)\b",
-            r"\b(appeler|appelle|téléphoner|anrufen|ruf|llamar|कॉल|फोन|मिलाओ|કોલ|ફોન|"
-            r"કરો|کال|فون)\b",
+            r"\b(appeler|appelle|téléphoner|anrufen|ruf|llamar)\b",
+            r"(कॉल मिलाओ|कॉल करो|फोन लगाओ|फोन करो|मिलाओ|કોલ લગાવો|કોલ કરો|ફોન જોડો|કૉલ જોડો)",
         )
         return any(re.search(pattern, normalized) for pattern in patterns)
 
@@ -668,10 +676,14 @@ class TranslationCallManager:
         # Check spoken command or pre-set destination first
         last_transcript = call_state.get("last_caller_transcript", "")
         spoken_dest, spoken_lang = _parse_spoken_call_command(last_transcript)
+        has_explicit_digits = any(
+            len(tok) in (10, 11, 12)
+            for tok in "".join(c if c.isdigit() else " " for c in last_transcript).split()
+        )
         destination = (
             await self._consume_test_destination()
             or normalize_e164(call_state.get("pending_dial_number"))
-            or spoken_dest
+            or (spoken_dest if has_explicit_digits else None)
         )
 
         # Standard keypad fallback if destination was not provided
