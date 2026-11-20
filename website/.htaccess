@@ -31,7 +31,19 @@ ExpiresByType image/svg+xml "access plus 1 month"
 ExpiresByType image/png "access plus 1 month"
 ExpiresByType image/jpeg "access plus 1 month"
 ExpiresByType audio/wav "access plus 1 month"
+ExpiresByType audio/mpeg "access plus 1 month"
+ExpiresByType audio/aac "access plus 1 month"
+ExpiresByType audio/mp4 "access plus 1 month"
 ExpiresByType application/pdf "access plus 1 month"
+ExpiresByType application/vnd.openxmlformats-officedocument.presentationml.presentation "access plus 1 month"
+</IfModule>
+
+# MIME Types for Telephony & Presentation Media
+<IfModule mod_mime.c>
+AddType audio/aac .aac
+AddType audio/mpeg .mp3
+AddType application/pdf .pdf
+AddType application/vnd.openxmlformats-officedocument.presentationml.presentation .pptx
 </IfModule>
 
 # 5. Disable Directory Browsing

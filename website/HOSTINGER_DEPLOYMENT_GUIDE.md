@@ -9,15 +9,24 @@ This guide walks you through deploying the **Ph2AI** evaluation portal and live 
 Everything in `website/` is pre-configured and production-ready:
 ```
 website/
-├── index.html                 # Complete responsive showcase with live health pings, dialer instructions & call simulator
-├── pitch-deck.pdf             # Official Buildathon pitch deck PDF (< 1 MB)
-├── .htaccess                  # Apache config: HTTPS redirect, HSTS, Gzip compression, Security Headers
+├── index.html                 # Official Google Buildathon themed portal, audio player, dialing guide
+├── submission.html            # Dedicated Single-Page Buildathon Submission Deck with 8 slides
+├── pitch-deck.pdf             # Official Clean Buildathon pitch deck PDF (450 KB)
+├── pitch-deck.pptx            # Official Clean PowerPoint deck (.pptx)
+├── .htaccess                  # Apache config: HTTPS redirect, HSTS, Gzip compression, Security Headers, MIME types
+├── audio/                     # Real call recordings embedded for instant playback
+│   ├── call_demo_assistant.mp3
+│   ├── call_demo_translation_french.aac
+│   └── call_demo_translation_gujarati.aac
+├── images/
+│   ├── buildathon_header_bg.png
+│   └── slides/                # High-res 1920x1080 renders of Slides 1-8
+│       ├── slide_1.png ... slide_8.png
 ├── ssl/                       # SSL certificate pack
 │   ├── ph2ai.crt              # X.509 Certificate (valid for 2 years)
 │   ├── ph2ai.key              # Private Key (RSA 2048-bit)
 │   ├── ph2ai.csr              # Certificate Signing Request
-│   ├── ph2ai.cnf              # OpenSSL SAN config
-│   └── SSL_INSTALL_GUIDE.md   # SSL install steps
+│   └── ph2ai.cnf              # OpenSSL SAN config
 └── HOSTINGER_DEPLOYMENT_GUIDE.md
 ```
 
