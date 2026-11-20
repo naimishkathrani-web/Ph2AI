@@ -400,7 +400,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Problem Statement</h4>
-          <p>1 Billion+ feature phone users globally (350M+ in India) are locked out of AI due to lack of internet or smartphones. Vernacular dialect barriers impede trade and rural commerce.</p>
+          <p>People without reliable mobile internet can face barriers to app-based AI. GSMA’s 2023 usage-gap estimate describes people under mobile internet coverage who did not use mobile internet; it is not a feature-phone count.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Proposed Solution</h4>
@@ -408,7 +408,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Live Testing</h4>
-          <p>Operational now: Dial +91 7948504917 from any phone worldwide.</p>
+          <p>Test line configured: +91 7948504917. Recent translated-call attempts failed before the recipient exchange.</p>
         </div>
       </div>
     </div>
@@ -425,19 +425,19 @@
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> The Vision</h4>
-          <p>Bringing Google Gemini Live intelligence to universal cellular voice (PSTN/GSM), requiring zero apps, internet, downloads, or logins.</p>
+          <p>The prototype routes an ordinary phone call to a service that connects with Gemini. Caller-side internet access is not required for the voice call.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Pillar 1: AI Phone Assistant</h4>
-          <p>Bidirectional spoken intelligence in English, Hindi, and Gujarati with <800ms latency for weather, farming, government schemes, and general queries.</p>
+          <p>A phone-based assistant path is implemented. Supported languages and end-to-end response time need verification against the current deployment.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Pillar 2: Live Translated Bridge</h4>
-          <p>Dual-leg isolated phone bridge connecting callers of different native languages. Translates speech live with zero raw-voice bleed.</p>
+          <p>A two-leg translated-call flow is implemented, but a successful live exchange has not been confirmed in the latest testing.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Hardware Requirement</h4>
-          <p>Zero. Works flawlessly on a ₹800 basic phone, smartphone, or landline.</p>
+          <p>No dedicated app is required for the phone-call interaction; carrier availability still applies.</p>
         </div>
       </div>
     </div>
@@ -454,11 +454,11 @@
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Massive Market</h4>
-          <p>350M+ feature phones in India, 1B+ in Emerging Markets; 63M+ Indian MSMEs conduct business primarily over voice calls.</p>
+          <p>GSMA estimated about 600 million people in the global mobile internet usage gap in 2023. The Ministry of MSME reported 6.45 crore registrations as of 11 June 2025. Neither figure is Ph2AI’s addressable market.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> How It Differs</h4>
-          <p>Existing GenAI requires touchscreens and high-speed data; traditional IVRs are rigid trees. Ph2AI is 100% voice-first and dual-leg isolated.</p>
+          <p>Apps generally need a compatible device and data. IVRs use fixed prompts. Ph2AI explores a spoken AI interface over a telephone call.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> How It Solves the Problem</h4>
@@ -466,7 +466,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Unique Value Proposition</h4>
-          <p>Zero Internet / Zero App / Carrier-grade voice bridge powered by Google DeepMind Gemini Live at < ₹1.50 per call.</p>
+          <p>The prototype uses phone calls, Exotel, Google Cloud Run, and Gemini. Per-call total cost has not been calculated from complete billing data.</p>
         </div>
       </div>
     </div>
@@ -482,16 +482,16 @@
 
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Zero-Internet Telephony Assistant</h4>
-          <p>Continuous voice conversation with Gemini Live over standard 2G carrier calls in under 800ms.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Inbound Phone Assistant Path</h4>
+          <p>Inbound assistant call path; current availability and measured latency require verification.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Dual-Leg Live Translation Bridge</h4>
-          <p>Places an outbound call to any recipient and translates speech live between two native tongues with zero audio bleed.</p>
+          <p>Outbound recipient dialing and translation sessions are implemented; end-to-end live translation remains under verification.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Dynamic Code-Switching</h4>
-          <p>Automatic language detection across colloquial English, Hindi, Gujarati, French, German, and Marathi.</p>
+          <p>Language selection and model behavior need confirmation against the active configuration.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Voice & Keypad Multimodal Input</h4>
@@ -499,7 +499,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Telecom Regulatory Consent</h4>
-          <p>Deterministic IVR consent and dual-channel Exotel recording initiation.</p>
+          <p>Call recording settings and prompts must be confirmed in the deployed flow.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Offline SMS Query Gateway</h4>
@@ -510,7 +510,7 @@
 
     <!-- ================= SLIDE 5 ================= -->
     <div class="slide-section" id="slide-5">
-      <div class="slide-badge">Slide 5 of 15 • End-to-End Operational Lifecycle</div>
+      <div class="slide-badge">Slide 5 of 15 • End-to-End Call Flow</div>
       <h2 class="slide-title">5. Process Flow & Use-Case Diagram</h2>
       
       <div class="slide-img-container">
@@ -532,7 +532,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Recipient Consent & Audio Isolation</h4>
-          <p>Recipient answers, hears greeting, and consents (say or press 1). Recording starts and dual-leg audio bridge activates.</p>
+          <p>Recipient answers and follows the current prompt. Translation begins only if the call setup completes.</p>
         </div>
       </div>
     </div>
@@ -636,26 +636,26 @@
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Cloud Run Compute</h4>
-          <p>Dedicated CPU allocation: ~$0.000048 per call minute (₹0.12 per 3-min call). Scales to zero when idle.</p>
+          <p>Cloud Run charges are not included in the Exotel Calls API price total. Use Google Cloud billing to calculate them.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Firestore Database</h4>
-          <p>Free tier covers 50K daily reads; <$0.06 per 100K lookups (₹0.01 per call).</p>
+          <p>Firestore usage is not included in the Exotel Calls API price total.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Gemini Live Audio API</h4>
-          <p>Voice tokens with VAD silence gating stream only active speech (₹0.60 per 3-min call).</p>
+          <p>Gemini charges are not included in the Exotel price report; check Cloud billing for total cost.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Carrier Telephony Trunks</h4>
-          <p>Domestic Indian calling ~₹0.35/min (₹1.05 per 3-min call). Total unit cost: ₹1.78 (~$0.021) per call.</p>
+          <p>Exotel API reported ₹94.32 across 176 queried records (20 May–20 Nov 2026). Dashboard scope differs at 108 records; costs need reconciliation.</p>
         </div>
       </div>
     </div>
 
     <!-- ================= SLIDE 10 ================= -->
     <div class="slide-section" id="slide-10">
-      <div class="slide-badge">Slide 10 of 15 • Production Verification & Live Assets</div>
+      <div class="slide-badge">Slide 10 of 15 • Prototype Status and Usage Evidence</div>
       <h2 class="slide-title">10. Snapshots of the Prototype</h2>
       
       <div class="slide-img-container">
@@ -665,19 +665,19 @@
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Live Telephony Ingress</h4>
-          <p>+91 7948504917 — Operational 24/7 on Indian cellular networks. Dial anytime to test with Gemini Live.</p>
+          <p>+91 7948504917 is the configured test line. Recent translated-call attempts did not reach a successful recipient exchange.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Deployed Cloud Run Service</h4>
-          <p>ph2ai-mvp-00065-vn7 (motabhai-514305, us-central1) serving 100% traffic with 200 OK health checks.</p>
+          <p>Confirm the active revision and health endpoint in Google Cloud before claiming deployment status.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Public Portal</h4>
-          <p>https://ph2ai.shreejientserv.in — Live dashboard with SSL certificate, 3-minute video showcase, and deck viewer.</p>
+          <p>https://ph2ai.shreejientserv.in — Submission site prepared for deployment, with a narrated explainer and revised deck.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Verified Telephony Traces</h4>
-          <p>Real production call logs demonstrating audio bridging between English, Hindi, Gujarati, and French.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Exotel API Activity</h4>
+          <p>Exotel API data shows call records and charges. Call records alone do not prove a successful translated conversation.</p>
         </div>
       </div>
     </div>
@@ -693,20 +693,20 @@
 
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Voice Turnaround Latency</h4>
-          <p>650 ms – 820 ms end-to-end response time over live cellular telephony.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> End-to-End Latency</h4>
+          <p>No verified end-to-end latency measurement is available.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Audio Fidelity</h4>
-          <p>16 kHz wideband internal streaming, downsampled to 8 kHz G.711 telephony standard.</p>
+          <p>Audio conversion is present in the application flow; confirm sample rates against the active configuration.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Dialect Accuracy</h4>
-          <p>>95% accuracy on accented colloquial Indian English, Hindi, Gujarati, and French.</p>
+          <p>No measured translation accuracy result is available yet.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Automated Test Suite</h4>
-          <p>60 / 60 passed (100% test coverage) across telephony protocol, VAD, and bridge state machine.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Automated Tests</h4>
+          <p>Do not report a test count until it is reproduced from the current test run and recorded.</p>
         </div>
       </div>
     </div>
@@ -722,19 +722,19 @@
 
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Phase 1: Operational MVP (Now)</h4>
-          <p>Inbound AI phone assistant + outbound dual-leg live translation bridge on Google Cloud Run.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Current: stabilize and verify the prototype</h4>
+          <p>Stabilize the inbound assistant and verify the complete translated-call flow.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Phase 2: Offline SMS Engine (Q2 2026)</h4>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Next: add SMS after live call validation</h4>
           <p>Two-way SMS intelligence for rural farmers in low-signal areas.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Phase 3: Multi-Party Conference (Q3 2026)</h4>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Later: investigate multi-party calling</h4>
           <p>Simultaneous multilingual conference calls for cooperative agricultural auctions & mandis.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Phase 4: Smartphone Companion App (Q4 2026)</h4>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Later: assess a smartphone companion app</h4>
           <p>Synchronized call history, text transcripts, and CRM order integration for rural traders.</p>
         </div>
       </div>
@@ -742,7 +742,7 @@
 
     <!-- ================= SLIDE 13 ================= -->
     <div class="slide-section" id="slide-13">
-      <div class="slide-badge">Slide 13 of 15 • Official Video Walkthrough</div>
+      <div class="slide-badge">Slide 13 of 15 • Narrated Prototype Explainer</div>
       <h2 class="slide-title">13. Demo Video & Telephony Verification</h2>
       
       <div class="slide-img-container">
@@ -751,20 +751,20 @@
 
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> 3-Minute Demo Video</h4>
-          <p>Self-contained video demonstration covering problem, architecture, live assistant call, and translated bridge.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Narrated Prototype Explainer</h4>
+          <p>A 2-minute 54-second narrated slide walkthrough of the architecture, Exotel usage evidence, and current verification status. No live call footage is included.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Google Drive & YouTube Links</h4>
-          <p>Hosted on Google Drive and YouTube for high-definition judge review.</p>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Explainer Share Link</h4>
+          <p><a href="https://scrimba.com/explain/guide0n1snnspt?claim=2u9uot1tc6l2h671&amp;fullscreen=1" target="_blank" rel="noopener noreferrer">Watch the narrated explainer on Scrimba</a>. It has not been uploaded to YouTube or Google Drive.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Live Telephone Access</h4>
-          <p>Dial +91 7948504917 directly to experience real-time Gemini Live telephony intelligence.</p>
+          <p>The prototype line is +91 7948504917. Recent translated-call attempts failed before the recipient exchange; availability is unverified.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Web Portal Verification</h4>
-          <p>Interactive web dashboard at https://ph2ai.shreejientserv.in.</p>
+          <p>Submission website: https://ph2ai.shreejientserv.in.</p>
         </div>
       </div>
     </div>
@@ -781,10 +781,10 @@
       <div class="slide-content-grid">
         <div class="slide-point-card" style="border-left: 3px solid var(--google-blue);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-blue);"></i> Bridging the AI Divide</h4>
-          <p>Extends Google AI to 1 Billion underserved feature phone users who lack smartphones or internet.</p>
+          <p>Explores phone-based access to AI for people who prefer ordinary voice calls.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-green);">
-          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Empowering 63M+ MSMEs</h4>
+          <h4><i class="fas fa-check-circle" style="color: var(--google-green);"></i> Registered Indian MSMEs as market context</h4>
           <p>Enables rural artisans and small traders to negotiate and conduct business across state and language borders.</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
@@ -818,7 +818,7 @@
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-red);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-red);"></i> Live Testing Line</h4>
-          <p>+91 7948504917 (Available 24/7).</p>
+          <p>+91 7948504917 (prototype test line; availability may vary).</p>
         </div>
         <div class="slide-point-card" style="border-left: 3px solid var(--google-yellow);">
           <h4><i class="fas fa-check-circle" style="color: var(--google-yellow);"></i> Online Portal</h4>

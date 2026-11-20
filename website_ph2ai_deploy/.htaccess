@@ -1,27 +1,28 @@
-# Hostinger Apache Configuration for ph2ai.shreejientserv.in
+# Hostinger Apache configuration for Ph2AI static site
 
-# 1. Force HTTPS
 <IfModule mod_rewrite.c>
 RewriteEngine On
 RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+RewriteRule (^|/)\. - [F,L]
+RewriteRule ^ssl(?:/|$) - [F,L]
 </IfModule>
 
-# 2. Security Headers
+<FilesMatch "(?i)(^\.env|\.env$|\.key$|\.pem$|\.csr$|\.cnf$|\.log$|\.bak$)">
+  Require all denied
+</FilesMatch>
+
 <IfModule mod_headers.c>
 Header always set X-Content-Type-Options "nosniff"
 Header always set X-Frame-Options "SAMEORIGIN"
-Header always set X-XSS-Protection "1; mode=block"
 Header always set Referrer-Policy "strict-origin-when-cross-origin"
 Header always set Permissions-Policy "camera=(), microphone=(self), geolocation=()"
 </IfModule>
 
-# 3. Enable Gzip Compression
 <IfModule mod_deflate.c>
 AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/json image/svg+xml
 </IfModule>
 
-# 4. Browser Caching
 <IfModule mod_expires.c>
 ExpiresActive On
 ExpiresByType text/html "access plus 1 hour"
@@ -30,24 +31,14 @@ ExpiresByType application/javascript "access plus 1 month"
 ExpiresByType image/svg+xml "access plus 1 month"
 ExpiresByType image/png "access plus 1 month"
 ExpiresByType image/jpeg "access plus 1 month"
-ExpiresByType audio/wav "access plus 1 month"
-ExpiresByType audio/mpeg "access plus 1 month"
-ExpiresByType audio/aac "access plus 1 month"
-ExpiresByType audio/mp4 "access plus 1 month"
 ExpiresByType application/pdf "access plus 1 month"
 ExpiresByType application/vnd.openxmlformats-officedocument.presentationml.presentation "access plus 1 month"
 </IfModule>
 
-# MIME Types for Telephony & Presentation Media
 <IfModule mod_mime.c>
-AddType audio/aac .aac
-AddType audio/mpeg .mp3
 AddType application/pdf .pdf
 AddType application/vnd.openxmlformats-officedocument.presentationml.presentation .pptx
 </IfModule>
 
-# 5. Disable Directory Browsing
 Options -Indexes
-
-# 6. Default Document
 DirectoryIndex index.html index.php
