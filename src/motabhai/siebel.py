@@ -1,8 +1,8 @@
 """Siebel CRM Inbound REST API client and error interpreter for Ph2AI.
 
-Provides authenticated CRUD operations against Siebel Business Components
-and translates technical Siebel errors (SBL-DAT-*, SBL-EAI-*) into friendly,
-actionable conversational explanations for trainees and AI callers.
+Provides authenticated CRUD operations against Siebel Business Components,
+customer phone (ANI) lookup, and translates technical Siebel errors (SBL-DAT-*, SBL-EAI-*)
+into friendly, actionable conversational explanations for trainees and AI callers.
 """
 from __future__ import annotations
 
@@ -15,8 +15,8 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,7 @@ def explain_siebel_error(status_code: int, raw_error: str, action: str, entity: 
             f"Access Denied: You ({user}) do not have permission to {action} this {entity}. "
             "In Siebel, you have view-only access on this team, or the record is owned by another sales representative."
         )
-    if code == "SBL-DAT-00279" or "permission" in text.lower() and status_code in (401, 403):
+    if code == "SBL-DAT-00279" or ("permission" in text.lower() and status_code in (401, 403)):
         return (
             f"Permission Denied: Your Siebel position or responsibility does not permit {action} on {entity}."
         )
@@ -72,7 +72,7 @@ def explain_siebel_error(status_code: int, raw_error: str, action: str, entity: 
         return (
             f"Duplicate Record: A {entity} with identical user key already exists in Siebel."
         )
-    if status_code == 404 or "no data for the requested resource" in text.lower():
+    if status_code == 404 or code == "SBL-DAT-00468" or "no data for the requested resource" in text.lower() or "no records exist" in text.lower():
         return (
             f"Record Not Found: No {entity} was found matching the request, or your current Siebel position does not have visibility to view it."
         )
@@ -92,6 +92,19 @@ class SiebelClient:
             self._ssl_ctx.check_hostname = False
             self._ssl_ctx.verify_mode = ssl.CERT_NONE
 
+    def _safe_url(self, path: str) -> str:
+        """Safely encodes URL path while preserving query string."""
+        base = self.config.base_url.rstrip("/") + "/"
+        clean_path = path.lstrip("/")
+        if "?" in clean_path:
+            p, q = clean_path.split("?", 1)
+            # URL-encode each path segment
+            parts = [urllib.parse.quote(seg) for seg in p.split("/")]
+            return base + "/".join(parts) + "?" + q
+        else:
+            parts = [urllib.parse.quote(seg) for seg in clean_path.split("/")]
+            return base + "/".join(parts)
+
     def _build_request(
         self,
         path: str,
@@ -100,8 +113,7 @@ class SiebelClient:
         password: str,
         body: Optional[Dict[str, Any]] = None,
     ) -> urllib.request.Request:
-        base = self.config.base_url.rstrip("/") + "/"
-        url = base + path.lstrip("/")
+        url = self._safe_url(path)
         auth_bytes = f"{username}:{password}".encode("utf-8")
         auth_b64 = base64.b64encode(auth_bytes).decode("ascii")
 
@@ -211,43 +223,156 @@ class SiebelClient:
         self,
         search_spec: Optional[str] = None,
         page_size: int = 10,
+        fields: str = "Id,Name,Location,Description",
         username: str = "TRAINEE00",
         password: str = "TRAINEE00",
-    ) -> Dict[str, Any]:
+    ) -> List[Dict[str, Any]]:
         """Query Accounts accessible to the authenticated user."""
         path = f"Account/Account?pageSize={page_size}"
+        if fields:
+            path += f"&fields={urllib.parse.quote(fields)}"
         if search_spec:
             path += f"&searchspec={urllib.parse.quote(search_spec)}"
-        return self.execute(path, method="GET", username=username, password=password, entity="Account")
+        res = self.execute(path, method="GET", username=username, password=password, entity="Account")
+        items = res.get("items", [])
+        if isinstance(items, dict):
+            return [items]
+        return items if isinstance(items, list) else []
+
+    def query_contacts_by_account(
+        self,
+        account_name_or_id: str,
+        page_size: int = 15,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> List[Dict[str, Any]]:
+        """Retrieve all contacts associated with an account."""
+        search_spec = f"[Primary Account Name] = '{account_name_or_id}' OR [Account Id] = '{account_name_or_id}'"
+        fields = "Id,First Name,Last Name,Email Address,Cellular Phone #,Work Phone #,Job Title,Primary Account Name"
+        path = f"Contact/Contact?pageSize={page_size}&fields={urllib.parse.quote(fields)}&searchspec={urllib.parse.quote(search_spec)}"
+        try:
+            res = self.execute(path, method="GET", username=username, password=password, entity="Contact")
+            items = res.get("items", [])
+            return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+        except SiebelRestError as e:
+            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
+                return []
+            raise
+
+    def query_service_requests_by_account(
+        self,
+        account_name_or_id: str,
+        page_size: int = 15,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> List[Dict[str, Any]]:
+        """Retrieve all service requests associated with an account."""
+        search_spec = f"[Account Id] = '{account_name_or_id}'"
+        fields = "Id,SR Number,Abstract,Status,Severity,Priority,Description"
+        path = f"Service Request/Service Request?pageSize={page_size}&fields={urllib.parse.quote(fields)}&searchspec={urllib.parse.quote(search_spec)}"
+        try:
+            res = self.execute(path, method="GET", username=username, password=password, entity="Service Request")
+            items = res.get("items", [])
+            return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+        except SiebelRestError as e:
+            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
+                return []
+            raise
+
+    def lookup_customer_by_phone(
+        self,
+        phone_number: str,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> Optional[Dict[str, Any]]:
+        """Find Contact and associated Account by caller ANI (phone number)."""
+        clean = re.sub(r"[^\d+]", "", phone_number)
+        last10 = clean[-10:] if len(clean) >= 10 else clean
+
+        # 1. Search Contact by Cellular Phone # or Work Phone #
+        contact_spec = f"[Cellular Phone #] LIKE '*{last10}*' OR [Work Phone #] LIKE '*{last10}*'"
+        fields = "Id,First Name,Last Name,Primary Account Name,Account Id,Cellular Phone #"
+        path = f"Contact/Contact?pageSize=1&fields={urllib.parse.quote(fields)}&searchspec={urllib.parse.quote(contact_spec)}"
+
+        try:
+            res = self.execute(path, method="GET", username=username, password=password, entity="Contact")
+            items = res.get("items", [])
+            contact = items[0] if (isinstance(items, list) and items) else (items if isinstance(items, dict) else None)
+            if contact and contact.get("Id"):
+                return {
+                    "type": "contact",
+                    "contact_id": contact.get("Id"),
+                    "first_name": contact.get("First Name", ""),
+                    "last_name": contact.get("Last Name", ""),
+                    "full_name": f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip() or "Valued Customer",
+                    "account_name": contact.get("Primary Account Name", "Vodacomm Telecom"),
+                    "account_id": contact.get("Account Id", ""),
+                    "phone": contact.get("Cellular Phone #", phone_number),
+                }
+        except SiebelRestError:
+            pass
+
+        # 2. Fallback: Search Account by Main Phone Number
+        acct_spec = f"[Main Phone Number] LIKE '*{last10}*'"
+        acct_path = f"Account/Account?pageSize=1&fields=Id,Name,Location,Main%20Phone%20Number&searchspec={urllib.parse.quote(acct_spec)}"
+        try:
+            res_acct = self.execute(acct_path, method="GET", username=username, password=password, entity="Account")
+            items_acct = res_acct.get("items", [])
+            acct = items_acct[0] if (isinstance(items_acct, list) and items_acct) else (items_acct if isinstance(items_acct, dict) else None)
+            if acct and acct.get("Id"):
+                return {
+                    "type": "account",
+                    "contact_id": "",
+                    "first_name": "",
+                    "last_name": "",
+                    "full_name": acct.get("Name", "Valued Customer"),
+                    "account_name": acct.get("Name", "Vodacomm Telecom"),
+                    "account_id": acct.get("Id", ""),
+                    "phone": acct.get("Main Phone Number", phone_number),
+                }
+        except SiebelRestError:
+            pass
+
+        return None
 
     def create_service_request(
         self,
         abstract: str,
-        account_id: Optional[str] = None,
-        severity: str = "3-Medium",
-        status: str = "Open",
         description: str = "",
+        account_id: Optional[str] = None,
+        contact_id: Optional[str] = None,
+        severity: str = "2-High",
+        priority: str = "2-High",
+        status: str = "Open",
         username: str = "TRAINEE00",
         password: str = "TRAINEE00",
     ) -> Dict[str, Any]:
-        """Create a new Service Request."""
+        """Create a new Service Request in Siebel."""
         payload: Dict[str, Any] = {
             "Abstract": abstract,
-            "Severity": severity,
-            "Status": status,
             "Description": description,
+            "Lead SR Type": "Service Request",
+            "Status": status,
+            "Severity": severity,
+            "Priority": priority,
         }
         if account_id:
             payload["Account Id"] = account_id
-        return self.execute("Service Request/Service Request", method="POST", body=payload, username=username, password=password, entity="Service Request")
+        if contact_id:
+            payload["Contact Id"] = contact_id
 
-    def update_service_request(
-        self,
-        sr_id: str,
-        updates: Dict[str, Any],
-        username: str = "TRAINEE00",
-        password: str = "TRAINEE00",
-    ) -> Dict[str, Any]:
-        """Update an existing Service Request."""
-        path = f"Service Request/Service Request/{urllib.parse.quote(sr_id)}"
-        return self.execute(path, method="PUT", body=updates, username=username, password=password, entity="Service Request")
+        res = self.execute("Service Request/Service Request", method="POST", body=payload, username=username, password=password, entity="Service Request")
+        item = res.get("items", {}) if isinstance(res.get("items"), dict) else {}
+        sr_id = item.get("Id")
+        sr_number = item.get("SR Number")
+
+        # If SR Number wasn't returned in the POST result, read it back
+        if sr_id and not sr_number:
+            try:
+                readback = self.execute(f"Service Request/Service Request/{urllib.parse.quote(sr_id)}?fields=Id,SR%20Number,Abstract,Status", method="GET", username=username, password=password)
+                sr_number = readback.get("SR Number")
+                item["SR Number"] = sr_number
+            except Exception:
+                pass
+
+        return item

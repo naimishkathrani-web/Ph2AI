@@ -16,6 +16,7 @@ from starlette.websockets import WebSocketState
 
 from motabhai.bridge import BridgeError, BridgeRegistry
 from motabhai.sms import router as sms_router
+from motabhai.siebel_chat import router as siebel_router
 
 RATES = (8000, 16000, 24000)
 
@@ -333,6 +334,7 @@ def create_app(settings: Settings | None = None):
     app.state.registry = registry
     app.state.translation_manager = translation_manager
     app.include_router(sms_router)
+    app.include_router(siebel_router)
 
     def authorized(value):
         return bool(config.token and value and
