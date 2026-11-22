@@ -419,7 +419,7 @@ def process_chat_message(
         phone = customer_phone or "+919876543210"
         customer = client.lookup_customer_by_phone(phone, username=user, password=user)
         customer_name = customer["full_name"] if customer else "Mr. Naimish"
-        account_name = customer.get("account_name", "Vodacomm Enterprise") if customer else "Vodacomm Enterprise"
+        account_name = customer.get("account_name", "Alpha Telecom") if customer else "Alpha Telecom"
         account_id = customer.get("account_id") if customer else None
         contact_id = customer.get("contact_id") if customer else None
 
@@ -429,9 +429,9 @@ def process_chat_message(
             summary_desc = (
                 f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
                 f"from {phone}. Customer reported billing dispute on high-speed fiber broadband. "
-                "Requested callback from Billing Team."
+                "Requested callback from Billing Team regarding usage vs billing overage."
             )
-            issue_type = "Billing Discrepancy"
+            issue_type = "usage vs billing discrepancy"
         else:
             area = "Broadband"
             abstract = "Fiber Broadband Connectivity Disruption"
@@ -439,7 +439,7 @@ def process_chat_message(
                 f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
                 f"from {phone}. Customer reported unexpected connection downtime. Dispatched to Network Operations."
             )
-            issue_type = "Technical Connectivity"
+            issue_type = "technical connectivity outage"
 
         try:
             sr = client.create_service_request(
@@ -458,13 +458,14 @@ def process_chat_message(
             reply = (
                 f"**Welcome to Vodacomm, {customer_name}!**\n\n"
                 f"*(Plays 3 seconds of comfort chime while checking Siebel account...)*\n\n"
-                f"I checked your account for **{account_name}**. It appears there is an active {issue_type} issue. "
-                f"I have created high-priority **Service Request #{sr_num}** in Siebel and routed it to our **{area} Operations Team**.\n\n"
+                f"I found your account for **{account_name}**, and it seems there are discrepancies in your account for usage versus billing. "
+                f"I have logged high-priority **Service Request #{sr_num}** for our billing team, and they will connect with you regarding the overage within 24–48 hours.\n\n"
                 f"- **Ticket Number**: `{sr_num}`\n"
                 f"- **Account**: {account_name}\n"
                 f"- **Status**: Open (Priority: High)\n"
+                f"- **Assigned Team**: Billing Operations\n"
                 f"- **Call Timestamp**: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
-                "A specialist will review your account and call you back on this number. Is there anything else I can help you with today?"
+                f"Is there anything else I can assist you with today, {customer_name}?"
             )
             return {
                 "reply": reply,
