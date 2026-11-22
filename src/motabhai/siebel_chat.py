@@ -342,12 +342,20 @@ HTML_PAGE = """<!DOCTYPE html>
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
       
-      // Simple markdown formatting
-      let formatted = text
-        .replace(/\\*\\*(.*?)\\*\\*/g, '<strong>$1</strong>')
-        .replace(/\\*(.*?)\\*/g, '<em>$1</em>')
-        .replace(/`(.*?)`/g, '<code>$1</code>')
-        .replace(/\\n/g, '<br>');
+      // Markdown formatting
+      let str = (text || '').replace(/\\n/g, '\n');
+      let lines = str.split('\n');
+      let formatted = lines.map(line => {
+        let codeTokens = [];
+        line = line.replace(/`([^`]+)`/g, (_, code) => {
+          codeTokens.push('<code>' + code + '</code>');
+          return '___CODE_TOKEN_' + (codeTokens.length - 1) + '___';
+        });
+        line = line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        line = line.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        line = line.replace(/___CODE_TOKEN_(\d+)___/g, (_, idx) => codeTokens[Number(idx)]);
+        return line;
+      }).join('<br>');
         
       bubble.innerHTML = formatted;
       
