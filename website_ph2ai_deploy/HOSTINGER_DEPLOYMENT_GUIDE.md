@@ -1,27 +1,29 @@
 # Ph2AI submission site deployment
 
-This package contains the static submission site, the revised 15-slide deck, and a narrated explainer link. The translated-call feature remains under live verification; the page does not claim a successful current call.
+This package contains the redesigned static site, a narrated demo MP4, and the 15-slide Startup Buildathon deck in editable PowerPoint and PDF formats. The video uses a female Indian English neural voice, motion graphics and short excerpts from the supplied assistant and translated-call recordings.
 
 ## Package contents
 
-- `index.html` and `submission.html`: site and slide-by-slide submission page
-- `pitch-deck.pdf` and `pitch-deck.pptx`: revised 15-slide deck
-- `images/`: site artwork and slide previews
+- `index.html` and `submission.html`: site and submission dossier
+- `Ph2AI_Buildathon_Demo.mp4`: narrated demo with the English assistant greeting and English/French call excerpts
+- `Ph2AI_Buildathon_Redesigned.pptx` and `.pdf`: redesigned 15-slide deck
+- `images/`: generated hero artwork and slide previews
 - `.htaccess`: HTTPS redirect, standard headers, compression, and private-file blocks
 
-The ZIP intentionally excludes call recordings, SSL private keys, certificates, environment files, and development artifacts. Use Hostinger-managed SSL. Never upload a private key into `public_html`.
+The ZIP excludes the raw call recordings, SSL private keys, certificates, environment files and development artifacts. YouTube and public Drive links were not created.
 
 ## Deploy to Hostinger
 
-1. Create or confirm the `ph2ai.shreejientserv.in` subdomain and its document root.
+1. Confirm the `ph2ai.shreejientserv.in` subdomain and document root.
 2. Upload `website_ph2ai_deploy.zip` to that document root and extract it there.
-3. Confirm `.htaccess`, `index.html`, `submission.html`, both deck files, and `images/` are in the root.
+3. Confirm `.htaccess`, both HTML pages, the MP4, the redesigned PPTX/PDF and `images/` are in the root.
 4. Install Hostinger-managed SSL and enable Force HTTPS.
-5. Open the site and verify the revised deck PDF, PPTX, slide images, and narrated explainer link.
-6. Treat the phone line as a prototype test line. Live translated-call setup is still being verified.
+5. Verify the video player and both deck downloads.
+6. Treat the phone line as a prototype test line; availability may vary.
 
-## Before public submission
+## Evidence and limitations
 
-- The explainer link opens a narrated slide walkthrough hosted by Scrimba. It is not a YouTube or Google Drive upload and contains no live call recording.
-- The Exotel dashboard screenshot shows 108 calls while the six-month Calls API query returned 176 records. Keep the scope note in the deck until filters are reconciled.
-- The Exotel API reported ₹94.32 in call prices and a ₹5,905.41 balance. Cloud Run and Gemini charges are not included.
+- The founder confirms that the inbound assistant and English–French translated-call flows worked in the supplied recordings. The latest relevant Exotel record shows both translation legs completed and 181 seconds connected.
+- Nov 20, 2026 (Asia/Kolkata), Google Cloud Billing reported ₹522.35 in actual cost across the project (before credits); Exotel Calls API reported ₹56.32.
+- The 56 Exotel records show 9,425 connected seconds (157.1 minutes) using ConversationDuration, the time both call parties were connected. Combined observed cost was ₹578.67, or ₹3.68 per connected minute.
+- This is an early prototype baseline using extra compute to keep latency low, not a steady-state tariff. Optimization opportunities include deterministic services where feasible, right-sized compute, scale, and a lower-cost 1800 access route. Potential payer model: government campaigns/services, SME business calls, and optional user-paid AI assistance. These are proposed paths, not validated revenue.
