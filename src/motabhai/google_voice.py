@@ -359,6 +359,26 @@ async def _serve_live_conversation(
     voice = os.getenv("GOOGLE_TTS_VOICE", "Kore")
 
     def instruction():
+        if call_state.get("selected_service") == "siebel_sales":
+            user = call_state.get("siebel_user", "TRAINEE01")
+            return (
+                f"You are the Siebel CRM Field Sales Voice Assistant for {user}. "
+                "You are connected to Oracle Siebel CRM Inbound REST API. "
+                "TRAINEE01 assigned accounts are: Alpha Telecom Ph2AI Demo (Bengaluru) and PH2AI Test Account Demo (Mumbai). "
+                "Key contact is Naimish Kathrani (Director). "
+                "Answer questions about accounts, contacts, and service requests in the caller's territory. "
+                "Keep each spoken reply concise, natural, and limited to 2 short sentences."
+            )
+        if call_state.get("selected_service") == "vodacom_care":
+            return (
+                "You are the Vodacom AI Customer Care Assistant. "
+                "The caller is Mr. Naimish Kathrani regarding account Alpha Telecom. "
+                "When the customer describes their billing or usage problem: "
+                "Acknowledge the billing issue, state that you have reviewed the usage records, "
+                "and inform them that you have logged high-priority Service Request #1-64070 for the billing team, "
+                "who will reach out within 24 to 48 hours. "
+                "Keep your spoken answers warm, polite, and concise (2-3 sentences max)."
+            )
         name = call_state.get("assistant_name")
         name_line = f" Your name is {name}." if name and name != "Phone AI Assistant" else ""
         return LIVE_SYSTEM_INSTRUCTION + name_line
@@ -635,6 +655,10 @@ async def _wait_for_service_choice(websocket: WebSocket, leg, *, timeout: float 
                         return "assistance"
                     if digit == "2":
                         return "translated_call"
+                    if digit == "3":
+                        return "siebel_sales"
+                    if digit == "4":
+                        return "vodacom_care"
                     continue
                 if kind in ("connected", "mark"):
                     continue
@@ -1052,7 +1076,7 @@ async def serve_google_call(
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
                 await play_text(
-                    "For AI assistance, say or press 1. To make a live translated call, say or press 2.",
+                    "For AI assistance, say or press 1. To make a live translated call, say or press 2. To connect to Siebel CRM as Field Sales, say or press 3. For Vodacom Customer Care, say or press 4.",
                     "en", turn_epoch, allow_barge_in=False,
                 )
                 service_choice = await _wait_for_service_choice(websocket, leg)
@@ -1075,6 +1099,21 @@ async def serve_google_call(
                         await translation_manager.serve_caller(call_id, client)
                         return
                     call_diag["translation_requested"] = False
+                elif service_choice == "siebel_sales":
+                    call_diag["siebel_sales_requested"] = True
+                    call_state["selected_service"] = "siebel_sales"
+                    call_state["siebel_user"] = "TRAINEE01"
+                    await play_text(
+                        "Connected to Oracle Siebel CRM as Trainee 01 Sales Representative. Your position visibility rules are active. How can I help with your sales territory, accounts, or service requests today?",
+                        "en", turn_epoch, allow_barge_in=True,
+                    )
+                elif service_choice == "vodacom_care":
+                    call_diag["vodacom_care_requested"] = True
+                    call_state["selected_service"] = "vodacom_care"
+                    await play_text(
+                        "Welcome to Vodacom Customer Care, Mr. Naimish Kathrani. I see you are calling regarding your account Alpha Telecom. How may I assist you today?",
+                        "en", turn_epoch, allow_barge_in=True,
+                    )
                 else:
                     await play_text(
                         "How can I assist you today?",
