@@ -149,6 +149,9 @@ def test_service_router_selects_assistance_or_translation_by_keypad():
     leg = SimpleNamespace(media=lambda _event: b"")
     assert asyncio.run(_wait_for_service_choice(DtmfSocket("1"), leg)) == "assistance"
     assert asyncio.run(_wait_for_service_choice(DtmfSocket("2"), leg)) == "translated_call"
+    assert asyncio.run(_wait_for_service_choice(DtmfSocket("3"), leg)) == "siebel_sales"
+    assert asyncio.run(_wait_for_service_choice(DtmfSocket("4"), leg)) == "vodacom_care_agent"
+    assert asyncio.run(_wait_for_service_choice(DtmfSocket("5"), leg)) == "vodacom_customer_self_service"
 
 
 def test_live_receiver_stays_open_across_multiple_model_turns():

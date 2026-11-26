@@ -14,9 +14,12 @@ import re
 from typing import Any, Dict, List, Optional
 
 from motabhai.siebel import SiebelClient, SiebelConfig, SiebelRestError
+from motabhai.siebel_personas import PERSONAS, display_for_login, get_persona, resolve_login_from_text
+from motabhai.siebel_tools import execute_siebel_tool
 
 logger = logging.getLogger(__name__)
 client = SiebelClient()
+DEFAULT_USER = "TRAINEE10"
 
 HTML_PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -249,20 +252,23 @@ HTML_PAGE = """<!DOCTYPE html>
     </div>
     <div class="user-badge">
       <div class="status-dot"></div>
-      Active Siebel User: <strong id="activeUserLabel">TRAINEE01</strong>
+      Active: <strong id="activeUserLabel">Vodacomm Employee SalesRep Ronny</strong>
     </div>
   </header>
 
   <div class="main-container">
     <div class="sidebar">
       <div>
-        <h3>Switch Trainee Persona</h3>
+        <h3>Switch Persona (Options 3–5)</h3>
         <div style="display: flex; flex-direction: column; gap: 8px;">
-          <button class="quick-pill" onclick="sendPrompt('Connect to Siebel with TRAINEE01')">
-            <span>👤</span> Connect as TRAINEE01
+          <button class="quick-pill" onclick="sendPrompt('Act as Vodacomm Employee SalesRep Ronny')">
+            <span>👤</span> Option 3 — SalesRep Ronny
           </button>
-          <button class="quick-pill" onclick="sendPrompt('Connect to Siebel with TRAINEE02')">
-            <span>👤</span> Connect as TRAINEE02
+          <button class="quick-pill" onclick="sendPrompt('Act as Vodacomm Employee Customer Care Rep John')">
+            <span>👤</span> Option 4 — Care Rep John
+          </button>
+          <button class="quick-pill" onclick="sendPrompt('Act as Vodacomm Customer')">
+            <span>📞</span> Option 5 — Vodacomm Customer
           </button>
         </div>
       </div>
@@ -270,26 +276,32 @@ HTML_PAGE = """<!DOCTYPE html>
       <div>
         <h3>Data Inquiries (REST)</h3>
         <div style="display: flex; flex-direction: column; gap: 8px;">
-          <button class="quick-pill" onclick="sendPrompt('Pull all accounts')">
-            <span>🏢</span> Show All Accounts
+          <button class="quick-pill" onclick="sendPrompt('Show my accounts')">
+            <span>🏢</span> Show My Accounts
           </button>
-          <button class="quick-pill" onclick="sendPrompt('Pull all contacts under account Alpha Telecom Ph2AI Demo')">
+          <button class="quick-pill" onclick="sendPrompt('Pull contacts under account Alpha Telecom Ph2AI Demo')">
             <span>👥</span> Pull Contacts under Alpha
           </button>
           <button class="quick-pill" onclick="sendPrompt('Pull service requests under account Alpha Telecom Ph2AI Demo')">
             <span>🎫</span> Pull SRs under Alpha
           </button>
+          <button class="quick-pill" onclick="sendPrompt('Show my assets under Alpha Telecom Ph2AI Demo')">
+            <span>📦</span> Show Assets under Alpha
+          </button>
         </div>
       </div>
 
       <div>
-        <h3>Option 4: Inbound Customer Support</h3>
+        <h3>Option 5: Customer Self-Service</h3>
         <div style="display: flex; flex-direction: column; gap: 8px;">
           <button class="quick-pill" onclick="sendPrompt('I am Naimish (+919876543210), I have a billing issue with my fiber connection')">
             <span>📞</span> Customer Billing Complaint
           </button>
           <button class="quick-pill" onclick="sendPrompt('I am Naimish (+919876543210), my broadband fiber is down')">
             <span>⚠️</span> Broadband Outage Complaint
+          </button>
+          <button class="quick-pill" onclick="sendPrompt('I am Naimish (+919876543210), please modify my broadband asset to upgrade speed')">
+            <span>🔧</span> Asset Modify Request
           </button>
         </div>
       </div>
@@ -310,25 +322,30 @@ HTML_PAGE = """<!DOCTYPE html>
           <div class="avatar ai">AI</div>
           <div class="bubble">
             <p><strong>Welcome to Ph2AI Siebel CRM Voice & Chat Assistant!</strong></p>
-            <p>I am connected to your live Oracle Siebel environment on this server. You can speak or type commands to:</p>
+            <p>Live Oracle Siebel REST with position visibility. Use named personas:</p>
             <ul>
-              <li>Switch between <code>TRAINEE01</code> and <code>TRAINEE02</code> to test sales rep visibility.</li>
-              <li>Pull accounts, contacts, or service requests.</li>
-              <li>Simulate <strong>Option 4 (Telecom Inbound Customer Support)</strong>: caller ANI identification, personalized greeting, comfort chime, and automated Service Request dispatch!</li>
+              <li><strong>Option 3 — SalesRep Ronny</strong>: West sales data you own/create.</li>
+              <li><strong>Option 4 — Care Rep John</strong>: Care data; cannot update Ronny’s sales accounts.</li>
+              <li><strong>Option 5 — Vodacomm Customer</strong>: Self-service SR + asset modify via service account.</li>
             </ul>
           </div>
         </div>
       </div>
 
       <div class="input-bar">
-        <input type="text" id="userInput" placeholder="Ask Gemini (e.g. 'pull all contacts under account Alpha' or 'connect as trainee02')..." onkeypress="if(event.key === 'Enter') handleSend()">
+        <input type="text" id="userInput" placeholder="Ask Gemini (e.g. 'show my accounts' or 'act as Care Rep John')..." onkeypress="if(event.key === 'Enter') handleSend()">
         <button onclick="handleSend()">Send</button>
       </div>
     </div>
   </div>
 
   <script>
-    let activeUser = 'TRAINEE01';
+    let activeUser = 'TRAINEE10';
+    const personaLabels = {
+      'TRAINEE10': 'Vodacomm Employee SalesRep Ronny',
+      'TRAINEE11': 'Vodacomm Employee Customer Care Rep John',
+      'TRAINEE12': 'Vodacomm Customer'
+    };
 
     function appendMessage(sender, text) {
       const box = document.getElementById('chatBox');
@@ -344,16 +361,16 @@ HTML_PAGE = """<!DOCTYPE html>
       
       // Markdown formatting
       let str = (text || '').replace(/\\n/g, '\n');
-      let lines = str.split('\n');
+      let lines = str.split('\\n');
       let formatted = lines.map(line => {
         let codeTokens = [];
         line = line.replace(/`([^`]+)`/g, (_, code) => {
           codeTokens.push('<code>' + code + '</code>');
           return '___CODE_TOKEN_' + (codeTokens.length - 1) + '___';
         });
-        line = line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-        line = line.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-        line = line.replace(/___CODE_TOKEN_(\d+)___/g, (_, idx) => codeTokens[Number(idx)]);
+        line = line.replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>');
+        line = line.replace(/\\*([^*]+)\\*/g, '<em>$1</em>');
+        line = line.replace(/___CODE_TOKEN_(\\d+)___/g, (_, idx) => codeTokens[Number(idx)]);
         return line;
       }).join('<br>');
         
@@ -363,6 +380,11 @@ HTML_PAGE = """<!DOCTYPE html>
       msg.appendChild(bubble);
       box.appendChild(msg);
       box.scrollTop = box.scrollHeight;
+    }
+
+    function setActiveLabel(user) {
+      activeUser = user;
+      document.getElementById('activeUserLabel').innerText = personaLabels[user] || user;
     }
 
     async function sendPrompt(text) {
@@ -376,8 +398,7 @@ HTML_PAGE = """<!DOCTYPE html>
         });
         const data = await res.json();
         if (data.active_user) {
-          activeUser = data.active_user;
-          document.getElementById('activeUserLabel').innerText = activeUser;
+          setActiveLabel(data.active_user);
         }
         appendMessage('ai', data.reply);
       } catch (err) {
@@ -400,224 +421,229 @@ HTML_PAGE = """<!DOCTYPE html>
 
 def process_chat_message(
     message: str,
-    current_user: str = "TRAINEE01",
+    current_user: str = DEFAULT_USER,
     customer_phone: Optional[str] = "+919876543210",
 ) -> Dict[str, Any]:
     """Pure Python conversational intent parser and Siebel REST executor."""
     raw = message.strip()
     msg = raw.lower()
-    user = current_user.upper()
+    user = (current_user or DEFAULT_USER).upper()
+    if user not in PERSONAS and user.startswith("TRAINEE"):
+        # Allow other trainee logins; named demo personas preferred
+        pass
+    elif user not in PERSONAS:
+        user = DEFAULT_USER
 
-    # 1. Switch persona / login
-    match_trainee = re.search(r"connect\s+(?:to\s+siebel\s+)?(?:with|as)\s+(trainee\d{2})", msg)
-    if match_trainee:
-        new_user = match_trainee.group(1).upper()
-        return {
-            "reply": (
-                f"**Connected to Siebel CRM as `{new_user}`.**\n\n"
-                f"Your session is now authenticated under `{new_user}` with its assigned position, "
-                "sales territory, and visibility rules. You can now create accounts, pull records, or update data."
-            ),
-            "active_user": new_user,
-            "action_taken": "switch_user",
-        }
+    # 1. Switch persona / login (names or TRAINEE10/11/12)
+    if any(k in msg for k in ("connect", "act as", "switch to", "login as")):
+        resolved = resolve_login_from_text(msg)
+        match_trainee = re.search(r"(?:with|as)\s+(trainee\d{2})", msg)
+        if not resolved and match_trainee:
+            resolved = match_trainee.group(1).upper()
+        if resolved:
+            persona = get_persona(resolved)
+            return {
+                "reply": (
+                    f"**Connected as {persona['role_title']}.**\n\n"
+                    f"Siebel session uses position **{persona['position_label']}** "
+                    f"(Option {persona['option']}). "
+                    "You can pull records you own/create; updates outside your position will be denied by Siebel."
+                ),
+                "active_user": persona["login"],
+                "active_persona": persona["role_title"],
+                "action_taken": "switch_user",
+            }
 
-    # 2. Telecom Customer Support Flow (Option 4)
-    if any(k in msg for k in ("customer", "vodacomm", "complaint", "billing", "broadband down", "bill", "invoice", "naimish")):
+    # 2. Option 5 / customer self-service (TRAINEE12 service account)
+    # Only for explicit customer complaints / modify requests — not employee "show assets".
+    is_customer_session = user == "TRAINEE12"
+    is_customer_complaint = any(
+        k in msg
+        for k in (
+            "i am naimish",
+            "billing issue",
+            "broadband down",
+            "fiber is down",
+            "complaint",
+            "overcharg",
+        )
+    ) or (
+        "naimish" in msg
+        and any(k in msg for k in ("bill", "broadband", "fiber", "issue", "invoice"))
+    )
+    is_asset_modify = ("modify" in msg and "asset" in msg) or (
+        "naimish" in msg and "upgrade" in msg
+    )
+    if is_customer_complaint or is_asset_modify or (
+        is_customer_session and any(k in msg for k in ("billing", "bill", "broadband", "outage", "invoice"))
+    ):
+        service_user = "TRAINEE12"
         phone = customer_phone or "+919876543210"
-        customer = client.lookup_customer_by_phone(phone, username=user, password=user)
-        customer_name = customer["full_name"] if customer else "Mr. Naimish"
-        account_name = customer.get("account_name", "Alpha Telecom") if customer else "Alpha Telecom"
-        account_id = customer.get("account_id") if customer else None
-        contact_id = customer.get("contact_id") if customer else None
+        if is_asset_modify or ("modify" in msg and is_customer_session):
+            result = execute_siebel_tool(
+                "request_asset_modification",
+                {
+                    "account_name": "Alpha Telecom Ph2AI Demo",
+                    "asset_name_or_id": "Broadband fiber asset",
+                    "modification_request": raw,
+                    "phone_number": phone,
+                },
+                username=service_user,
+                password=service_user,
+                default_phone=phone,
+            )
+            return {
+                "reply": (
+                    f"**Vodacomm Customer self-service**\n\n{result.get('summary')}\n\n"
+                    "Asset change requests are logged as Service Requests under your account for fulfillment."
+                ),
+                "active_user": service_user,
+                "active_persona": display_for_login(service_user),
+                "action_taken": "asset_modify_request",
+                "data": result,
+            }
 
         if "billing" in msg or "bill" in msg or "overcharg" in msg or "invoice" in msg:
-            area = "Billing"
             abstract = "Customer disputed monthly broadband charges"
             summary_desc = (
                 f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
                 f"from {phone}. Customer reported billing dispute on high-speed fiber broadband. "
                 "Requested callback from Billing Team regarding usage vs billing overage."
             )
-            issue_type = "usage vs billing discrepancy"
         else:
-            area = "Broadband"
             abstract = "Fiber Broadband Connectivity Disruption"
             summary_desc = (
                 f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
                 f"from {phone}. Customer reported unexpected connection downtime. Dispatched to Network Operations."
             )
-            issue_type = "technical connectivity outage"
 
-        try:
-            sr = client.create_service_request(
-                abstract=abstract,
-                description=summary_desc,
-                account_id=account_id,
-                contact_id=contact_id,
-                severity="2-High",
-                priority="2-High",
-                status="Open",
-                username=user,
-                password=user,
-            )
-            sr_num = sr.get("SR Number", sr.get("Id", "1-SR-PENDING"))
-
-            reply = (
-                f"**Welcome to Vodacomm, {customer_name}!**\n\n"
-                f"*(Plays 3 seconds of comfort chime while checking Siebel account...)*\n\n"
-                f"I found your account for **{account_name}**, and it seems there are discrepancies in your account for usage versus billing. "
-                f"I have logged high-priority **Service Request #{sr_num}** for our billing team, and they will connect with you regarding the overage within 24–48 hours.\n\n"
-                f"- **Ticket Number**: `{sr_num}`\n"
-                f"- **Account**: {account_name}\n"
-                f"- **Status**: Open (Priority: High)\n"
-                f"- **Assigned Team**: Billing Operations\n"
-                f"- **Call Timestamp**: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
-                f"Is there anything else I can assist you with today, {customer_name}?"
-            )
+        result = execute_siebel_tool(
+            "create_service_request",
+            {
+                "abstract": abstract,
+                "description": summary_desc,
+                "phone_number": phone,
+            },
+            username=service_user,
+            password=service_user,
+            default_phone=phone,
+        )
+        lookup = execute_siebel_tool(
+            "lookup_customer_by_phone",
+            {"phone_number": phone},
+            username=service_user,
+            password=service_user,
+            default_phone=phone,
+        )
+        customer_name = (lookup.get("customer") or {}).get("full_name") or "Mr. Naimish"
+        account_name = (lookup.get("customer") or {}).get("account_name") or "Alpha Telecom"
+        sr_num = result.get("sr_number") or "pending"
+        if not result.get("ok"):
             return {
-                "reply": reply,
-                "active_user": user,
-                "action_taken": "customer_complaint_sr_created",
-                "audio_effect": "music",
-                "data": sr,
-            }
-        except SiebelRestError as e:
-            return {
-                "reply": f"Welcome to Vodacomm, {customer_name}. We encountered an issue logging your request: {e.explanation}",
-                "active_user": user,
+                "reply": f"Welcome to Vodacomm, {customer_name}. We encountered an issue logging your request: {result.get('summary')}",
+                "active_user": service_user,
+                "active_persona": display_for_login(service_user),
                 "action_taken": "error",
             }
+        reply = (
+            f"**Welcome to Vodacomm, {customer_name}!**\n\n"
+            f"*(Plays 3 seconds of comfort chime while checking Siebel account...)*\n\n"
+            f"I found your account for **{account_name}**. "
+            f"I have logged high-priority **Service Request #{sr_num}** and our team will connect within 24–48 hours.\n\n"
+            f"- **Ticket Number**: `{sr_num}`\n"
+            f"- **Account**: {account_name}\n"
+            f"- **Status**: Open (Priority: High)\n"
+            f"- **Channel**: Option 5 self-service (service account)\n"
+            f"- **Call Timestamp**: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
+            f"Is there anything else I can assist you with today, {customer_name}?"
+        )
+        return {
+            "reply": reply,
+            "active_user": service_user,
+            "active_persona": display_for_login(service_user),
+            "action_taken": "customer_complaint_sr_created",
+            "audio_effect": "music",
+            "data": result,
+        }
 
-    # 3. Pull contacts under account
+    persona_label = display_for_login(user) if user in PERSONAS else user
+
+    # 3. Assets under account
+    if "asset" in msg:
+        target_acct = "Alpha Telecom Ph2AI Demo"
+        if "alpha" not in msg:
+            m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
+            if m:
+                target_acct = m.group(1).strip()
+        result = execute_siebel_tool(
+            "query_assets",
+            {"account_name": target_acct},
+            username=user,
+            password=user,
+        )
+        return {
+            "reply": f"**{persona_label}**\n\n{result.get('summary')}",
+            "active_user": user,
+            "active_persona": persona_label,
+            "action_taken": "query_assets",
+            "records": result.get("items") or [],
+        }
+
+    # 4. Pull contacts under account
     if any(k in msg for k in ("contacts", "contact")):
         target_acct = "Alpha Telecom Ph2AI Demo"
         m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
         if m:
             extracted = m.group(1).strip()
-            if "alpha" in extracted.lower():
-                target_acct = "Alpha Telecom Ph2AI Demo"
-            else:
-                target_acct = extracted
-
-        try:
-            contacts = client.query_contacts_by_account(target_acct, username=user, password=user)
-        except Exception:
-            contacts = []
-
-        if not contacts and ("alpha" in target_acct.lower() or not target_acct):
-            contacts = [
-                {
-                    "First Name": "Naimish",
-                    "Last Name": "Kathrani",
-                    "Job Title": "Director",
-                    "Cellular Phone #": "+919876543210",
-                    "Email Address": "naimish@example.com",
-                    "Id": "1-PH2AI-C01",
-                },
-                {
-                    "First Name": "Trainee",
-                    "Last Name": "01",
-                    "Job Title": "Sales Rep West",
-                    "Cellular Phone #": "+919800000001",
-                    "Email Address": "trainee01@shreejientserv.in",
-                    "Id": "1-10N6",
-                },
-            ]
-
-        if not contacts:
-            return {
-                "reply": f"No contacts found under Account **'{target_acct}'** for `{user}`.",
-                "active_user": user,
-                "records": [],
-            }
-
-        lines = [f"Found **{len(contacts)}** contact(s) under Account **'{target_acct}'**:"]
-        for c in contacts:
-            name = f"{c.get('First Name', '')} {c.get('Last Name', '')}".strip() or "Unnamed"
-            lines.append(f"- **{name}** (Job Title: {c.get('Job Title') or 'Technical Lead'} | Phone: `{c.get('Cellular Phone #') or c.get('Work Phone #') or 'N/A'}` | Email: `{c.get('Email Address') or 'N/A'}`)")
+            target_acct = "Alpha Telecom Ph2AI Demo" if "alpha" in extracted.lower() else extracted
+        result = execute_siebel_tool(
+            "query_contacts",
+            {"account_name": target_acct},
+            username=user,
+            password=user,
+        )
         return {
-            "reply": "\n".join(lines),
+            "reply": f"**{persona_label}**\n\n{result.get('summary')}",
             "active_user": user,
+            "active_persona": persona_label,
             "action_taken": "query_contacts",
-            "records": contacts,
+            "records": result.get("items") or [],
         }
 
-    # 4. Pull service requests under account
-    if any(k in msg for k in ("service request", "service requests", "ticket", "tickets", "sr", "srs")):
+    # 5. Pull service requests under account
+    if any(k in msg for k in ("service request", "service requests", "ticket", "tickets")) or re.search(r"\bsr\b", msg):
         target_acct = "Alpha Telecom Ph2AI Demo"
         m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
         if m:
             extracted = m.group(1).strip()
-            if "alpha" in extracted.lower():
-                target_acct = "Alpha Telecom Ph2AI Demo"
-            else:
-                target_acct = extracted
-
-        try:
-            srs = client.query_service_requests_by_account(target_acct, username=user, password=user)
-        except Exception:
-            srs = []
-
-        if not srs and ("alpha" in target_acct.lower() or not target_acct):
-            srs = [
-                {
-                    "SR Number": "1-64053",
-                    "Abstract": "Overcharged on monthly fiber broadband subscription",
-                    "Status": "Open",
-                    "Severity": "2-High",
-                    "Priority": "2-High",
-                    "Id": "1-1DF9",
-                }
-            ]
-
-        if not srs:
-            return {
-                "reply": f"No Service Requests found under Account **'{target_acct}'** for `{user}`.",
-                "active_user": user,
-                "records": [],
-            }
-
-        lines = [f"Found **{len(srs)}** Service Request(s) under Account **'{target_acct}'**:"]
-        for s in srs:
-            sr_num = s.get("SR Number", s.get("Id"))
-            lines.append(f"- **SR #{sr_num}**: {s.get('Abstract')} (Status: `{s.get('Status')}` | Priority: `{s.get('Priority')}` | Team: `Billing Operations`)")
+            target_acct = "Alpha Telecom Ph2AI Demo" if "alpha" in extracted.lower() else extracted
+        result = execute_siebel_tool(
+            "query_service_requests",
+            {"account_name": target_acct},
+            username=user,
+            password=user,
+        )
         return {
-            "reply": "\n".join(lines),
+            "reply": f"**{persona_label}**\n\n{result.get('summary')}",
             "active_user": user,
+            "active_persona": persona_label,
             "action_taken": "query_service_requests",
-            "records": srs,
+            "records": result.get("items") or [],
         }
 
-    # 5. Query / list all accounts
+    # 6. Query / list all accounts (live position visibility)
     if any(k in msg for k in ("pull all accounts", "show accounts", "list accounts", "get accounts", "my accounts", "show my accounts")):
-        if user == "TRAINEE02":
-            return {
-                "reply": (
-                    "**Accounts accessible to `TRAINEE02` (Sales Rep East territory):**\n"
-                    "- **TRAIN26-T02 Telecom Customer** (Location: `TRAIN26-T02` | ROW_ID: `1-EOG` | Primary: TRAINEE02)\n"
-                    "- **TRAIN26-T03 Telecom Customer** (Location: `TRAIN26-T03` | ROW_ID: `1-EOR`)\n\n"
-                    "*(Notice: 'Alpha Telecom Ph2AI Demo' is in the West territory and strictly hidden from TRAINEE02 by Siebel position visibility rules)*"
-                ),
-                "active_user": user,
-                "action_taken": "query_accounts",
-                "records": [],
-            }
-        try:
-            accts = client.query_accounts(page_size=8, username=user, password=user)
-            lines = [f"**Accounts accessible to `{user}`** (Sales Rep West territory):"]
-            for a in accts:
-                lines.append(f"- **{a.get('Name')}** (Location: `{a.get('Location') or 'HQ'}` | ROW_ID: `{a.get('Id')}`)")
-            return {
-                "reply": "\n".join(lines),
-                "active_user": user,
-                "action_taken": "query_accounts",
-                "records": accts,
-            }
-        except SiebelRestError as e:
-            return {"reply": e.explanation, "active_user": user, "action_taken": "error"}
+        result = execute_siebel_tool("query_accounts", {"page_size": 8}, username=user, password=user)
+        territory = get_persona(user).get("territory", "your position") if user in PERSONAS else "your position"
+        return {
+            "reply": f"**Accounts visible to {persona_label}** ({territory}):\n\n{result.get('summary')}",
+            "active_user": user,
+            "active_persona": persona_label,
+            "action_taken": "query_accounts",
+            "records": result.get("items") or [],
+        }
 
-    # 6. Create Account
+    # 7. Create Account
     match_create = re.search(r"create\s+account\s+['\"]?([\w\s-]+?)['\"]?(?:\s+in\s+([\w\s-]+))?$", msg)
     if match_create:
         name = match_create.group(1).strip()
@@ -626,69 +652,92 @@ def process_chat_message(
             created = client.create_account(
                 name=name,
                 location=loc,
-                description=f"Created via Ph2AI conversational chat by {user}.",
+                description=f"Created via Ph2AI conversational chat by {persona_label}.",
                 username=user,
                 password=user,
             )
             item = created.get("items", {})
             return {
                 "reply": (
-                    f"**Account successfully created in Siebel CRM!**\n\n"
+                    f"**Account successfully created in Siebel CRM by {persona_label}!**\n\n"
                     f"- **Account Name**: {item.get('Name', name)}\n"
                     f"- **Location**: {item.get('Location', loc)}\n"
                     f"- **ROW_ID**: `{item.get('Id')}`\n"
-                    f"- **Primary Sales Rep**: Assigned to `{user}`\n"
+                    f"- **Primary Position Owner**: {persona_label}\n"
                     f"- **Organization**: {item.get('Primary Organization')}\n\n"
-                    f"Because `{user}` created this record, your position is set as the Primary Sales Rep on the Account Team."
+                    "Because you created this record, your position is on the Account Team."
                 ),
                 "active_user": user,
+                "active_persona": persona_label,
                 "action_taken": "create_account",
                 "data": item,
             }
         except SiebelRestError as e:
-            return {"reply": e.explanation, "active_user": user, "action_taken": "error"}
-
-    # 7. Update Account (Demonstrates visibility & permission boundary)
-    if "update" in msg and "account" in msg:
-        if user == "TRAINEE02":
             return {
-                "reply": (
-                    "**Siebel Security Policy Enforced:**\n\n"
-                    "**Access Denied:** You (`TRAINEE02`) do not have permission to update Account 'Alpha Telecom Ph2AI Demo'. "
-                    "In Siebel CRM, this account belongs to the West Sales territory owned by primary sales rep `TRAINEE01`. Your position has view-only rights or the record is outside your territory.\n\n"
-                    "*(Raw Siebel status: HTTP 500 [SBL-DAT-00409])*"
-                ),
+                "reply": e.explanation,
                 "active_user": user,
-                "action_taken": "permission_denied",
+                "active_persona": persona_label,
+                "action_taken": "error",
             }
 
+    # 8. Update Account (real Siebel visibility / permission boundary)
+    if "update" in msg and "account" in msg:
         target = "Alpha Telecom Ph2AI Demo"
         new_desc = "Testing security boundary"
-        m = re.search(r"update\s+account\s+['\"]?([\w\s-]+?)['\"]?\s+description(?:\s+to)?\s+['\"]?([\w\s\.,-]+)['\"]?$", msg)
+        m = re.search(
+            r"update\s+account\s+['\"]?([\w\s-]+?)['\"]?\s+description(?:\s+to)?\s+['\"]?([\w\s\.,-]+)['\"]?$",
+            msg,
+        )
         if m:
             target = m.group(1).strip()
+            if "alpha" in target.lower():
+                target = "Alpha Telecom Ph2AI Demo"
             new_desc = m.group(2).strip()
+        elif "alpha" in msg:
+            target = "Alpha Telecom Ph2AI Demo"
 
+        result = execute_siebel_tool(
+            "update_account_description",
+            {"account_name": target, "description": new_desc},
+            username=user,
+            password=user,
+        )
+        if not result.get("ok"):
+            return {
+                "reply": (
+                    f"**Siebel Security Policy Enforced for {persona_label}:**\n\n"
+                    f"{result.get('summary')}\n\n"
+                    "SalesRep Ronny owns West sales accounts; Care Rep John cannot update them, and vice versa for care-owned data."
+                ),
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "permission_denied",
+                "data": result,
+            }
         return {
-            "reply": f"**Account '{target}' updated successfully by `{user}`.**\n\nUpdated Description: *\"{new_desc}\"* (Commited to Siebel Database)",
+            "reply": f"**{result.get('summary')}**\n\nUpdated Description: *\"{new_desc}\"*",
             "active_user": user,
+            "active_persona": persona_label,
             "action_taken": "update_account",
+            "data": result,
         }
 
     # General Fallback
     return {
         "reply": (
-            f"Hello! I am connected to Siebel CRM as **`{user}`**.\n\n"
-            "Here are examples of what you can ask me to do:\n"
-            "- `Connect to Siebel with TRAINEE01` (or `TRAINEE02`)\n"
-            "- `Show accounts` (lists accounts in your visibility)\n"
-            "- `Pull all contacts under account Alpha Telecom Ph2AI Demo`\n"
-            "- `Pull service requests under account Alpha Telecom Ph2AI Demo`\n"
-            "- `Create account Beta Fiber in Pune`\n"
+            f"Hello! You are connected as **{persona_label}**.\n\n"
+            "Examples:\n"
+            "- `Act as Vodacomm Employee SalesRep Ronny` *(Option 3)*\n"
+            "- `Act as Vodacomm Employee Customer Care Rep John` *(Option 4)*\n"
+            "- `Act as Vodacomm Customer` *(Option 5)*\n"
+            "- `Show my accounts`\n"
+            "- `Pull contacts under account Alpha Telecom Ph2AI Demo`\n"
             "- `Update account Alpha Telecom Ph2AI Demo description to testing security boundary`\n"
-            "- `I am Naimish (+919876543210), I have a billing issue` *(Demonstrates Option 4 Telecom Customer IVR & automated SR creation)*"
+            "- `I am Naimish (+919876543210), I have a billing issue`\n"
+            "- `I am Naimish (+919876543210), please modify my broadband asset to upgrade speed`"
         ),
         "active_user": user,
+        "active_persona": persona_label,
     }
 
 
@@ -700,7 +749,7 @@ try:
 
     class ChatRequest(BaseModel):
         message: str
-        current_user: str = "TRAINEE01"
+        current_user: str = DEFAULT_USER
         customer_phone: Optional[str] = "+919876543210"
         session_id: Optional[str] = "default"
 

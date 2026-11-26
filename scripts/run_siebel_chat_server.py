@@ -44,7 +44,7 @@ class SiebelChatHandler(BaseHTTPRequestHandler):
                 payload = {}
 
             msg = payload.get("message", "")
-            user = payload.get("current_user", "TRAINEE01")
+            user = payload.get("current_user", "TRAINEE10")
             phone = payload.get("customer_phone", "+919876543210")
 
             result = process_chat_message(msg, current_user=user, customer_phone=phone)

@@ -15,6 +15,12 @@ from pathlib import Path
 
 from motabhai.audio import Resampler, chunks
 from motabhai.profiles import CallerProfileStore, normalize_inbound_caller, profile_store_from_env
+from motabhai.siebel_personas import (
+    SERVICE_TO_LOGIN,
+    greeting_for_service,
+    system_instruction_for_service,
+)
+from motabhai.siebel_tools import execute_siebel_tool, live_tools_config, tool_result_for_gemini
 from fastapi import WebSocket, WebSocketDisconnect
 
 
@@ -359,29 +365,26 @@ async def _serve_live_conversation(
     voice = os.getenv("GOOGLE_TTS_VOICE", "Kore")
 
     def instruction():
-        if call_state.get("selected_service") == "siebel_sales":
-            user = call_state.get("siebel_user", "TRAINEE01")
-            return (
-                f"You are the Siebel CRM Field Sales Voice Assistant for {user}. "
-                "You are connected to Oracle Siebel CRM Inbound REST API. "
-                "TRAINEE01 assigned accounts are: Alpha Telecom Ph2AI Demo (Bengaluru) and PH2AI Test Account Demo (Mumbai). "
-                "Key contact is Naimish Kathrani (Director). "
-                "Answer questions about accounts, contacts, and service requests in the caller's territory. "
-                "Keep each spoken reply concise, natural, and limited to 2 short sentences."
-            )
-        if call_state.get("selected_service") == "vodacom_care":
-            return (
-                "You are the Vodacom AI Customer Care Assistant. "
-                "The caller is Mr. Naimish Kathrani regarding account Alpha Telecom. "
-                "When the customer describes their billing or usage problem: "
-                "Acknowledge the billing issue, state that you have reviewed the usage records, "
-                "and inform them that you have logged high-priority Service Request #1-64070 for the billing team, "
-                "who will reach out within 24 to 48 hours. "
-                "Keep your spoken answers warm, polite, and concise (2-3 sentences max)."
-            )
+        selected = call_state.get("selected_service")
+        if selected in (
+            "siebel_sales",
+            "vodacom_care_agent",
+            "vodacom_care",
+            "vodacom_customer_self_service",
+        ):
+            user = call_state.get("siebel_user") or SERVICE_TO_LOGIN.get(selected, "TRAINEE10")
+            return system_instruction_for_service(selected, user)
         name = call_state.get("assistant_name")
         name_line = f" Your name is {name}." if name and name != "Phone AI Assistant" else ""
         return LIVE_SYSTEM_INSTRUCTION + name_line
+
+    siebel_mode = call_state.get("selected_service") in (
+        "siebel_sales",
+        "vodacom_care_agent",
+        "vodacom_care",
+        "vodacom_customer_self_service",
+    )
+    tools = live_tools_config() if siebel_mode else [{"google_search": {}}]
 
     config = types.LiveConnectConfig(
         response_modalities=["AUDIO"],
@@ -392,7 +395,7 @@ async def _serve_live_conversation(
         ),
         system_instruction=instruction(),
         input_audio_transcription=types.AudioTranscriptionConfig(),
-        tools=[{"google_search": {}}],
+        tools=tools,
     )
 
     input_resampler = Resampler(leg.sample_rate, 16000)
@@ -404,11 +407,51 @@ async def _serve_live_conversation(
     reply_started_at = None
     call_diag["live_model"] = model
     call_diag["google_search_available"] = True
+    call_diag["siebel_tools_enabled"] = bool(siebel_mode)
+    siebel_user = call_state.get("siebel_user") or SERVICE_TO_LOGIN.get(
+        call_state.get("selected_service"), "TRAINEE10"
+    )
 
     async with client.aio.live.connect(model=model, config=config) as session:
         call_diag["live_session_opened"] = True
         # The static recording has already greeted the caller and disclosed
         # processing. Wait for their first words so Gemini does not greet twice.
+
+        async def _handle_siebel_tool_call(message) -> bool:
+            """Execute Siebel REST tools and send FunctionResponses. Returns True if handled."""
+            tool_call = getattr(message, "tool_call", None)
+            if tool_call is None:
+                return False
+            function_calls = getattr(tool_call, "function_calls", None) or []
+            if not function_calls:
+                return False
+            function_responses = []
+            for fc in function_calls:
+                fn_name = getattr(fc, "name", None) or ""
+                raw_args = getattr(fc, "args", None) or {}
+                if hasattr(raw_args, "items"):
+                    args = dict(raw_args)
+                elif isinstance(raw_args, dict):
+                    args = raw_args
+                else:
+                    args = {}
+                call_diag["siebel_tool_calls"] = call_diag.get("siebel_tool_calls", 0) + 1
+                result = execute_siebel_tool(
+                    fn_name,
+                    args,
+                    username=siebel_user,
+                    password=siebel_user,
+                    default_phone=caller_phone or "+919876543210",
+                )
+                function_responses.append(
+                    types.FunctionResponse(
+                        id=getattr(fc, "id", None),
+                        name=fn_name,
+                        response=tool_result_for_gemini(result),
+                    )
+                )
+            await session.send_tool_response(function_responses=function_responses)
+            return True
 
         async def send_caller_audio():
             nonlocal input_resampler
@@ -483,6 +526,14 @@ async def _serve_live_conversation(
             nonlocal input_final_at, first_reply_audio_seen, reply_started_at
             intent_transcript = ""
             async for message in _receive_live_messages(session):
+                if siebel_mode:
+                    try:
+                        handled = await _handle_siebel_tool_call(message)
+                    except Exception as tool_exc:
+                        call_diag["siebel_tool_error"] = type(tool_exc).__name__[:48]
+                        handled = False
+                    if handled:
+                        continue
                 content = message.server_content
                 if content is None:
                     if message.go_away is not None:
@@ -658,7 +709,9 @@ async def _wait_for_service_choice(websocket: WebSocket, leg, *, timeout: float 
                     if digit == "3":
                         return "siebel_sales"
                     if digit == "4":
-                        return "vodacom_care"
+                        return "vodacom_care_agent"
+                    if digit == "5":
+                        return "vodacom_customer_self_service"
                     continue
                 if kind in ("connected", "mark"):
                     continue
@@ -1076,7 +1129,11 @@ async def serve_google_call(
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
                 await play_text(
-                    "For AI assistance, say or press 1. To make a live translated call, say or press 2. To connect to Siebel CRM as Field Sales, say or press 3. For Vodacom Customer Care, say or press 4.",
+                    "For AI assistance, press 1. "
+                    "For a live translated call, press 2. "
+                    "To act as Vodacomm Employee SalesRep Ronny in Siebel, press 3. "
+                    "To act as Vodacomm Employee Customer Care Rep John, press 4. "
+                    "To act as a Vodacomm Customer for self-service support, press 5.",
                     "en", turn_epoch, allow_barge_in=False,
                 )
                 service_choice = await _wait_for_service_choice(websocket, leg)
@@ -1102,16 +1159,25 @@ async def serve_google_call(
                 elif service_choice == "siebel_sales":
                     call_diag["siebel_sales_requested"] = True
                     call_state["selected_service"] = "siebel_sales"
-                    call_state["siebel_user"] = "TRAINEE01"
+                    call_state["siebel_user"] = SERVICE_TO_LOGIN["siebel_sales"]
                     await play_text(
-                        "Connected to Oracle Siebel CRM as Trainee 01 Sales Representative. Your position visibility rules are active. How can I help with your sales territory, accounts, or service requests today?",
+                        greeting_for_service("siebel_sales"),
                         "en", turn_epoch, allow_barge_in=True,
                     )
-                elif service_choice == "vodacom_care":
-                    call_diag["vodacom_care_requested"] = True
-                    call_state["selected_service"] = "vodacom_care"
+                elif service_choice in ("vodacom_care_agent", "vodacom_care"):
+                    call_diag["vodacom_care_agent_requested"] = True
+                    call_state["selected_service"] = "vodacom_care_agent"
+                    call_state["siebel_user"] = SERVICE_TO_LOGIN["vodacom_care_agent"]
                     await play_text(
-                        "Welcome to Vodacom Customer Care, Mr. Naimish Kathrani. I see you are calling regarding your account Alpha Telecom. How may I assist you today?",
+                        greeting_for_service("vodacom_care_agent"),
+                        "en", turn_epoch, allow_barge_in=True,
+                    )
+                elif service_choice == "vodacom_customer_self_service":
+                    call_diag["vodacom_customer_requested"] = True
+                    call_state["selected_service"] = "vodacom_customer_self_service"
+                    call_state["siebel_user"] = SERVICE_TO_LOGIN["vodacom_customer_self_service"]
+                    await play_text(
+                        greeting_for_service("vodacom_customer_self_service"),
                         "en", turn_epoch, allow_barge_in=True,
                     )
                 else:

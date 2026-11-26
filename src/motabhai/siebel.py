@@ -233,7 +233,12 @@ class SiebelClient:
             path += f"&fields={urllib.parse.quote(fields)}"
         if search_spec:
             path += f"&searchspec={urllib.parse.quote(search_spec)}"
-        res = self.execute(path, method="GET", username=username, password=password, entity="Account")
+        try:
+            res = self.execute(path, method="GET", username=username, password=password, entity="Account")
+        except SiebelRestError as e:
+            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
+                return []
+            raise
         items = res.get("items", [])
         if isinstance(items, dict):
             return [items]
@@ -279,6 +284,37 @@ class SiebelClient:
                 return []
             raise
 
+    # Option 5 classroom demo ANI → Naimish / Alpha
+    DEMO_ANI_LAST10 = "9876543210"
+    DEMO_ANI_CONTACT_ID = "1-PH2AI-C01"
+    DEMO_ANI_CUSTOMER: Dict[str, Any] = {
+        "type": "contact",
+        "contact_id": "1-PH2AI-C01",
+        "first_name": "Naimish",
+        "last_name": "Kathrani",
+        "full_name": "Naimish Kathrani",
+        "account_name": "Alpha Telecom Ph2AI Demo",
+        "account_id": "1-1DE5",
+        "phone": "+919876543210",
+        "demo_fallback": True,
+    }
+
+    @staticmethod
+    def _contact_from_rest(contact: Dict[str, Any], phone_number: str) -> Dict[str, Any]:
+        return {
+            "type": "contact",
+            "contact_id": contact.get("Id", ""),
+            "first_name": contact.get("First Name", ""),
+            "last_name": contact.get("Last Name", ""),
+            "full_name": (
+                f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip()
+                or "Valued Customer"
+            ),
+            "account_name": contact.get("Primary Account Name", "Vodacomm Telecom"),
+            "account_id": contact.get("Account Id", ""),
+            "phone": contact.get("Cellular Phone #", phone_number),
+        }
+
     def lookup_customer_by_phone(
         self,
         phone_number: str,
@@ -288,10 +324,29 @@ class SiebelClient:
         """Find Contact and associated Account by caller ANI (phone number)."""
         clean = re.sub(r"[^\d+]", "", phone_number)
         last10 = clean[-10:] if len(clean) >= 10 else clean
-
-        # 1. Search Contact by Cellular Phone # or Work Phone #
-        contact_spec = f"[Cellular Phone #] LIKE '*{last10}*' OR [Work Phone #] LIKE '*{last10}*'"
         fields = "Id,First Name,Last Name,Primary Account Name,Account Id,Cellular Phone #"
+
+        # 0. Known Option-5 demo contact by ROW_ID (searchspec on phone is unreliable here)
+        if last10 == self.DEMO_ANI_LAST10:
+            try:
+                contact = self.execute(
+                    f"Contact/Contact/{self.DEMO_ANI_CONTACT_ID}?fields={urllib.parse.quote(fields)}",
+                    method="GET",
+                    username=username,
+                    password=password,
+                    entity="Contact",
+                )
+                if contact.get("Id"):
+                    return self._contact_from_rest(contact, phone_number)
+            except SiebelRestError:
+                pass
+
+        # 1. Search Contact by Cellular / Work / Home phone
+        contact_spec = (
+            f"[Cellular Phone #] LIKE '*{last10}*' OR "
+            f"[Work Phone #] LIKE '*{last10}*' OR "
+            f"[Home Phone #] LIKE '*{last10}*'"
+        )
         path = f"Contact/Contact?pageSize=1&fields={urllib.parse.quote(fields)}&searchspec={urllib.parse.quote(contact_spec)}"
 
         try:
@@ -299,16 +354,7 @@ class SiebelClient:
             items = res.get("items", [])
             contact = items[0] if (isinstance(items, list) and items) else (items if isinstance(items, dict) else None)
             if contact and contact.get("Id"):
-                return {
-                    "type": "contact",
-                    "contact_id": contact.get("Id"),
-                    "first_name": contact.get("First Name", ""),
-                    "last_name": contact.get("Last Name", ""),
-                    "full_name": f"{contact.get('First Name', '')} {contact.get('Last Name', '')}".strip() or "Valued Customer",
-                    "account_name": contact.get("Primary Account Name", "Vodacomm Telecom"),
-                    "account_id": contact.get("Account Id", ""),
-                    "phone": contact.get("Cellular Phone #", phone_number),
-                }
+                return self._contact_from_rest(contact, phone_number)
         except SiebelRestError:
             pass
 
@@ -333,7 +379,65 @@ class SiebelClient:
         except SiebelRestError:
             pass
 
+        # 3. Demo ANI narrative fallback (still points SR create at Alpha 1-1DE5)
+        if last10 == self.DEMO_ANI_LAST10:
+            demo = dict(self.DEMO_ANI_CUSTOMER)
+            demo["phone"] = phone_number or demo["phone"]
+            try:
+                acct = self.get_account(
+                    demo["account_id"],
+                    fields="Id,Name,Location",
+                    username=username,
+                    password=password,
+                )
+                if acct.get("Id"):
+                    demo["account_name"] = acct.get("Name") or demo["account_name"]
+            except SiebelRestError:
+                pass
+            return demo
+
         return None
+
+    def query_assets_by_account(
+        self,
+        account_name_or_id: str,
+        page_size: int = 15,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> List[Dict[str, Any]]:
+        """Retrieve Assets associated with an account (by Account Id or Name)."""
+        search_spec = (
+            f"[Account Id] = '{account_name_or_id}' OR "
+            f"[Owner Account Name] = '{account_name_or_id}' OR "
+            f"[Account Name] = '{account_name_or_id}'"
+        )
+        fields = "Id,Name,Product Name,Status,Asset Status,Serial Number,Account Id,Owner Account Name"
+        path = (
+            f"Asset Management - Asset/Asset Management - Asset"
+            f"?pageSize={page_size}&fields={urllib.parse.quote(fields)}"
+            f"&searchspec={urllib.parse.quote(search_spec)}"
+        )
+        try:
+            res = self.execute(path, method="GET", username=username, password=password, entity="Asset")
+            items = res.get("items", [])
+            return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+        except SiebelRestError as e:
+            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
+                return []
+            # Fallback BC path used on some telecom installs
+            alt = (
+                f"Asset/Asset?pageSize={page_size}"
+                f"&fields={urllib.parse.quote('Id,Name,Status,Serial Number,Account Id')}"
+                f"&searchspec={urllib.parse.quote(search_spec)}"
+            )
+            try:
+                res_alt = self.execute(alt, method="GET", username=username, password=password, entity="Asset")
+                items = res_alt.get("items", [])
+                return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+            except SiebelRestError as e2:
+                if e2.status_code == 404 or e2.siebel_code == "SBL-DAT-00468":
+                    return []
+                raise e
 
     def create_service_request(
         self,
