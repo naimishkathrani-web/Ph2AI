@@ -1,4 +1,6 @@
 # Local / hackathon auto-check helper for Ph2AI (telephony-first).
+# /health = smoke check. / = judge briefing with dial number.
+# Does NOT replace a live Exotel/Twilio (or similar) phone number for voice demo.
 services:
   ph2ai:
     build: .

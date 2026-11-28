@@ -2,6 +2,31 @@
 
 Phone-first Gemini voice assistance for people using ordinary phones in India. The inbound call plays a fixed Ph2AI welcome and processing-consent recording, then opens a direct, interruptible Gemini conversation. It does not ask callers to choose a voice or provide setup details. Independent SMS assistance and translated outbound calls remain separate features.
 
+## For Wispr Bharat / hackathon judges
+
+**Ph2AI is a telephony-first Voice AI prototype. There is no product web UI to click through.**  
+The working experience is an **ordinary phone call**. The website at [https://ph2ai.shreejientserv.in](https://ph2ai.shreejientserv.in) is only an informational briefing about the solution.
+
+### How to experience the live demo
+
+1. Dial **+91 79485 04917** (Exotel India number already wired to this submission).
+2. Accept the call and follow the spoken prompts (Voice Assist, Translated Call, Siebel CRM Sales, Vodacom Care).
+3. Optionally open [https://ph2ai.shreejientserv.in](https://ph2ai.shreejientserv.in) for background / pitch context only.
+
+### What Docker is for in this repo
+
+```bash
+docker build -t ph2ai .
+docker run --rm -p 8080:8080 ph2ai
+# or: docker compose up --build
+```
+
+- `GET /health` → automated review / smoke check (`{"status":"ok","service":"ph2ai"}`).
+- `GET /` → judge briefing page (dial number + link to the live portal).
+
+**Docker alone cannot place or receive real phone calls.**  
+A live PSTN / VoIP number from a telephony provider (for example **Exotel**, **Twilio**, or similar) must stream call audio into the service WebSocket (`/voice/inbound/<token>`). Judges do **not** need to buy their own number — use the dial number above. Reproducing the full stack yourself requires your own provider number, WebSocket wiring, and Google Gemini/Vertex credentials.
+
 ## Current state
 
 The local product service includes a prerecorded disclosure that Exotel records demonstration calls and Google processes audio in the United States for regular AI assistance. Caller audio processing starts only after the caller presses 1; otherwise the call ends. A translated call uses Google's global Gemini endpoint and asks for separate spoken consent before any translation call is placed. Gemini replies in the caller's language and supports interruptions. SMS and translated outbound calling remain separate, disabled-by-default features. No Ph2AI phone call, SMS exchange, or translated call has passed end-to-end acceptance. Exotel trial-account and DLT restrictions still block SMS activation. See [MVP implementation status](docs/MVP_IMPLEMENTATION_STATUS.md) for evidence and blockers.

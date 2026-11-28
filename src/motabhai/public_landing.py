@@ -137,14 +137,16 @@ def landing_html() -> str:
     <h1>Ph2AI has no screen UI. The phone call is the product.</h1>
     <p>
       This container exposes health checks for automated review and a public
-      briefing page for judges. The working prototype is experienced over an
-      ordinary phone call via Exotel — not through clickable chat widgets.
+      briefing page for judges. Docker alone cannot receive phone calls —
+      a live number from a telephony provider (Exotel, Twilio, or similar)
+      is required. For this submission, dial the number below; you do not
+      need to buy your own line. The website is informational only.
     </p>
     <div class="call-box">
       <div class="call-label">To experience the prototype, please dial</div>
       <a class="dial" href="tel:{dial}">{display}</a>
       <p style="margin:0;font-size:14px;color:#d5e1f0;">
-        Accept the call, then follow the spoken prompts.
+        Accept the call, then follow the spoken prompts (Exotel India line).
       </p>
       <div class="steps">
         <span>1 · Voice Assist</span>

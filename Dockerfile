@@ -1,6 +1,11 @@
 # Wispr Bharat / Scaler Voice AI hackathon image.
-# Telephony-first prototype: the phone call is the product UI.
-# HTTP / serves judge instructions + Exotel dial number; /health for auto-check.
+#
+# Telephony-first: there is NO product click-UI. The phone call is the product.
+# Docker provides /health for auto-check and / for judge instructions.
+# Real voice demo needs a live provider number (Exotel / Twilio / similar)
+# streaming into /voice/inbound/<token> — judges should dial +91 79485 04917.
+# Informational website only: https://ph2ai.shreejientserv.in
+#
 FROM python:3.12-slim
 
 WORKDIR /workspace
