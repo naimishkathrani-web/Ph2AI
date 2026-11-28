@@ -36,3 +36,9 @@ practice/exotel-lab/logs/
 /docs/*.pdf
 /docs/*.pptx
 /docs/_template_extract.txt
+
+# Windows server runtime (local only)
+/certs/
+/logs/
+MISSING_SECRETS_TO_FINISH.txt
+
