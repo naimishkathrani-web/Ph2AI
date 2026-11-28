@@ -497,8 +497,43 @@ class TranslationCallManager:
         return merged[-500:]
 
     @staticmethod
+    def is_explicit_live_translation_request(text: str) -> bool:
+        """True only for an intentional live-translation handoff request.
+
+        Phone numbers alone (e.g. Option 5 account verify) must NEVER start
+        translated calling. Prefer phrases like "help me with live translation".
+        """
+        if not isinstance(text, str):
+            return False
+        normalized = " ".join(text.casefold().split())
+        if not normalized:
+            return False
+        # Explanations stay with the assistant.
+        if re.search(
+            r"\b(how|what|explain|tell me|detail|details|information|describe|"
+            r"curious|know about|learn about|feature|features)\b.{0,40}"
+            r"\b(live\s+translation|translated\s+call|translation\s+call)\b",
+            normalized,
+        ):
+            return False
+        patterns = (
+            r"\bhelp(?:\s+me)?\s+with\s+(?:a\s+)?live\s+translation(?:\s+call)?\b",
+            r"\b(?:start|begin|make|place|need|want)\b.{0,24}\b(?:a\s+)?live\s+translation(?:\s+call)?\b",
+            r"\blive\s+translation(?:\s+call)?\b.{0,24}\b(?:please|now|help)\b",
+            r"\b(?:help(?:\s+me)?\s+)?(?:with\s+)?(?:a\s+)?(?:live\s+)?translated\s+call\b",
+            r"\bpress\s+2\b.{0,20}\btranslation\b",
+            r"\boption\s+2\b.{0,20}\btranslation\b",
+        )
+        return any(re.search(p, normalized) for p in patterns)
+
+    @staticmethod
     def is_call_request(text: str) -> bool:
-        """Catch explicit requests to call a person so the assistant can hand off."""
+        """Catch explicit requests to call a person so the assistant can hand off.
+
+        Bare phone numbers no longer count — those are used for Siebel verify and
+        must not jump into live translation. Prefer
+        ``is_explicit_live_translation_request`` for starting Feature 2.
+        """
         if not isinstance(text, str):
             return False
         normalized = " ".join(text.casefold().split())
@@ -510,12 +545,8 @@ class TranslationCallManager:
         ):
             return False
 
-        # Any sequence of 10-12 digits (contiguous or space-separated) is an explicit destination phone number.
-        all_digits = "".join(c for c in normalized if c.isdigit())
-        if len(all_digits) in (10, 11, 12):
-            return True
-        digits_only = "".join(c if c.isdigit() else " " for c in normalized)
-        if any(len(tok) in (10, 11, 12) for tok in digits_only.split()):
+        # Explicit Feature-2 phrasing always qualifies.
+        if TranslationCallManager.is_explicit_live_translation_request(normalized):
             return True
 
         # Spoken requests often append the entire number instead of naming a relationship. Require both a call verb and a full-length number.

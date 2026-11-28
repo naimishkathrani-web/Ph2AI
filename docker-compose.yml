@@ -1,0 +1,14 @@
+# Local / hackathon auto-check helper for Ph2AI (telephony-first).
+services:
+  ph2ai:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      PORT: "8080"
+      PH2AI_PUBLIC_LANDING: "1"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

@@ -18,6 +18,7 @@ from motabhai.profiles import CallerProfileStore, normalize_inbound_caller, prof
 from motabhai.siebel_personas import (
     SERVICE_TO_LOGIN,
     greeting_for_service,
+    resolve_service_switch_from_text,
     system_instruction_for_service,
 )
 from motabhai.siebel_tools import execute_siebel_tool, live_tools_config, tool_result_for_gemini
@@ -376,7 +377,13 @@ async def _serve_live_conversation(
             return system_instruction_for_service(selected, user)
         name = call_state.get("assistant_name")
         name_line = f" Your name is {name}." if name and name != "Phone AI Assistant" else ""
-        return LIVE_SYSTEM_INSTRUCTION + name_line
+        return (
+            LIVE_SYSTEM_INSTRUCTION
+            + name_line
+            + " The caller may say 'act as Ronny', 'act as John', or 'act as Vodacomm customer' "
+            "to switch Siebel demo personas. Live translation starts ONLY if they clearly ask "
+            "for help with a live translation call — never because they spoke a phone number."
+        )
 
     siebel_mode = call_state.get("selected_service") in (
         "siebel_sales",
@@ -494,18 +501,12 @@ async def _serve_live_conversation(
                         if digit == "*":
                             dtmf_number = ""
                         elif digit == "#":
+                            # Digits + # are for spoken/account flows — never auto-start
+                            # live translation (Option 5 verify was mis-routed this way).
                             call_diag["dtmf_terminators_received"] = call_diag.get("dtmf_terminators_received", 0) + 1
                             call_diag["dtmf_digits_buffered"] = len(dtmf_number)
-                            if len(dtmf_number) in {10, 11, 12} and translation_manager and translation_manager.is_ready():
-                                call_state["pending_dial_number"] = dtmf_number
-                                call_diag["translation_requested"] = True
-                                call_diag["call_handoff_source"] = "dtmf_number"
-                                call_diag["dtmf_handoff"] = True
-                                output_buffer.clear()
-                                leg.clear_buffer()
-                                with contextlib.suppress(Exception):
-                                    await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
-                                return
+                            if len(dtmf_number) in {10, 11, 12}:
+                                call_state["pending_verify_phone"] = dtmf_number
                             dtmf_number = ""
                         elif digit.isdigit() and len(digit) <= 15:
                             dtmf_number = (dtmf_number + digit)[-15:]
@@ -560,7 +561,21 @@ async def _serve_live_conversation(
                         )
                         call_state["last_caller_transcript"] = intent_transcript
                         call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
-                        if translation_manager.is_call_request(intent_transcript):
+                        # Persona switch (act as Ronny / John / customer) — restart Live session
+                        switch_to = resolve_service_switch_from_text(intent_transcript)
+                        if switch_to:
+                            call_state["selected_service"] = switch_to
+                            call_state["siebel_user"] = SERVICE_TO_LOGIN.get(switch_to, "TRAINEE10")
+                            call_diag["persona_switch_requested"] = True
+                            call_diag["persona_switch_to"] = switch_to
+                            call_diag["translation_requested"] = False
+                            output_buffer.clear()
+                            leg.clear_buffer()
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
+                        # Live translation ONLY on explicit Feature-2 phrasing
+                        if translation_manager.is_explicit_live_translation_request(intent_transcript):
                             call_diag["translation_requested"] = True
                             call_diag["call_handoff_source"] = "input_transcription"
                             output_buffer.clear()
@@ -603,7 +618,19 @@ async def _serve_live_conversation(
                 if content.turn_complete:
                     if translation_manager and translation_manager.is_ready() and intent_transcript:
                         call_diag["intent_match_checks"] = call_diag.get("intent_match_checks", 0) + 1
-                        if translation_manager.is_call_request(intent_transcript):
+                        switch_to = resolve_service_switch_from_text(intent_transcript)
+                        if switch_to:
+                            call_state["selected_service"] = switch_to
+                            call_state["siebel_user"] = SERVICE_TO_LOGIN.get(switch_to, "TRAINEE10")
+                            call_diag["persona_switch_requested"] = True
+                            call_diag["persona_switch_to"] = switch_to
+                            call_diag["translation_requested"] = False
+                            output_buffer.clear()
+                            leg.clear_buffer()
+                            with contextlib.suppress(Exception):
+                                await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                            return
+                        if translation_manager.is_explicit_live_translation_request(intent_transcript):
                             call_diag["translation_requested"] = True
                             call_diag["call_handoff_source"] = "turn_complete"
                             output_buffer.clear()
@@ -635,7 +662,7 @@ async def _serve_live_conversation(
         responder = asyncio.create_task(receive_gemini(), name="gemini-live-audio-responder")
         done, pending = await asyncio.wait({reader, responder}, return_when=asyncio.FIRST_COMPLETED)
         for task in done:
-            if call_diag.get("translation_requested"):
+            if call_diag.get("translation_requested") or call_diag.get("persona_switch_requested"):
                 with contextlib.suppress(Exception):
                     task.result()
             else:
@@ -683,41 +710,101 @@ async def _wait_for_audio_consent(websocket: WebSocket, leg, play_greeting) -> b
             raise ValueError("Unknown Exotel event before consent")
 
 
-async def _wait_for_service_choice(websocket: WebSocket, leg, *, timeout: float = 10.0) -> str:
-    """Choose the service before starting assistance or translated calling."""
+_SERVICE_MENU_CHOICES = {
+    "1": "assistance",
+    "2": "translated_call",
+    "3": "siebel_sales",
+    "4": "vodacom_care_agent",
+    "5": "vodacom_customer_self_service",
+}
+
+# Short lines — one TTS clip each — so Exotel media keeps flowing and the
+# WebSocket is drained between options (long single clips were dropping mid-menu).
+_SERVICE_MENU_LINES = (
+    "For AI assistance, press 1.",
+    "For a live translated call, press 2.",
+    "For Sales Rep Ronny in Siebel, press 3.",
+    "For Care Rep John, press 4.",
+    "For Vodacomm customer self-service, press 5.",
+)
+
+
+def _service_choice_from_digit(digit: str | None) -> str | None:
+    if not digit:
+        return None
+    return _SERVICE_MENU_CHOICES.get(str(digit).strip())
+
+
+async def _drain_exotel_event(websocket: WebSocket, leg) -> str | None:
+    """Consume one inbound Exotel frame; return a service choice if DTMF 1-5."""
     from motabhai.server import ProtocolError
 
+    event = await websocket.receive_json()
+    if not isinstance(event, dict):
+        raise ProtocolError("Invalid Exotel event")
+    kind = event.get("event")
+    if kind == "stop":
+        raise WebSocketDisconnect(code=1000)
+    if kind == "media":
+        leg.media(event)
+        return None
+    if kind == "dtmf":
+        info = event.get("dtmf")
+        digit = info.get("digit") if isinstance(info, dict) else None
+        return _service_choice_from_digit(digit)
+    if kind in ("connected", "mark"):
+        return None
+    raise ProtocolError("Unexpected event while selecting service")
+
+
+async def _wait_for_service_choice(websocket: WebSocket, leg, *, timeout: float = 20.0) -> str:
+    """Choose the service before starting assistance or translated calling."""
     try:
         async with asyncio.timeout(timeout):
             while True:
-                event = await websocket.receive_json()
-                if not isinstance(event, dict):
-                    raise ProtocolError("Invalid Exotel event")
-                kind = event.get("event")
-                if kind == "stop":
-                    raise WebSocketDisconnect(code=1000)
-                if kind == "media":
-                    leg.media(event)
-                    continue
-                if kind == "dtmf":
-                    info = event.get("dtmf")
-                    digit = info.get("digit") if isinstance(info, dict) else None
-                    if digit == "1":
-                        return "assistance"
-                    if digit == "2":
-                        return "translated_call"
-                    if digit == "3":
-                        return "siebel_sales"
-                    if digit == "4":
-                        return "vodacom_care_agent"
-                    if digit == "5":
-                        return "vodacom_customer_self_service"
-                    continue
-                if kind in ("connected", "mark"):
-                    continue
-                raise ProtocolError("Unexpected event while selecting service")
+                choice = await _drain_exotel_event(websocket, leg)
+                if choice:
+                    return choice
     except TimeoutError:
         return "assistance"
+
+
+async def _play_service_menu(play_text_fn, websocket: WebSocket, leg, *, lang: str, epoch: int) -> str | None:
+    """Speak the IVR menu in short clips while draining Exotel media/DTMF.
+
+    Returns an early service choice if the caller presses during the menu.
+    """
+    for line in _SERVICE_MENU_LINES:
+        # Drain any queued media before each TTS round-trip (avoids WS backlog → drop).
+        drained_deadline = asyncio.get_running_loop().time() + 0.05
+        while asyncio.get_running_loop().time() < drained_deadline:
+            try:
+                choice = await asyncio.wait_for(_drain_exotel_event(websocket, leg), timeout=0.05)
+            except TimeoutError:
+                break
+            if choice:
+                return choice
+
+        speak = asyncio.create_task(play_text_fn(line, lang, epoch, allow_barge_in=False))
+        try:
+            while not speak.done():
+                try:
+                    choice = await asyncio.wait_for(_drain_exotel_event(websocket, leg), timeout=0.2)
+                except TimeoutError:
+                    continue
+                if choice:
+                    speak.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await speak
+                    return choice
+            await speak
+        except Exception:
+            if not speak.done():
+                speak.cancel()
+                with contextlib.suppress(Exception):
+                    await speak
+            raise
+    return None
 
 
 async def serve_google_call(
@@ -929,11 +1016,8 @@ async def serve_google_call(
                         await finish_utterance()
                     return
                 elif kind == "dtmf":
-                    data = event.get("dtmf")
-                    digit = data.get("digit", data.get("digits")) if isinstance(data, dict) else None
-                    if digit == "9" and translation_manager and translation_manager.is_ready():
-                        call_diag["translation_requested"] = True
-                        return
+                    # DTMF alone must not start live translation (menu option 2 / spoken request only).
+                    continue
                 elif kind in ("connected", "mark"):
                     continue
                 else:
@@ -1031,9 +1115,25 @@ async def serve_google_call(
                         call_diag["last_provider_error_type"] = type(exc).__name__[:48]
                         await speak_retry_notice()
                 else:
-                    if translation_manager and translation_manager.is_ready() and translation_manager.is_call_request(transcript):
+                    switch_to = resolve_service_switch_from_text(transcript or "")
+                    if switch_to:
+                        call_state["selected_service"] = switch_to
+                        call_state["siebel_user"] = SERVICE_TO_LOGIN.get(switch_to, "TRAINEE10")
+                        call_diag["persona_switch_requested"] = True
+                        call_diag["persona_switch_to"] = switch_to
+                        call_diag["translation_requested"] = False
+                        leg.clear_buffer()
+                        with contextlib.suppress(Exception):
+                            await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
+                        return
+                    if (
+                        translation_manager
+                        and translation_manager.is_ready()
+                        and translation_manager.is_explicit_live_translation_request(transcript or "")
+                    ):
                         call_state["last_caller_transcript"] = transcript[:500]
                         call_diag["translation_requested"] = True
+                        call_diag["call_handoff_source"] = "spoken_live_translation"
                         leg.clear_buffer()
                         with contextlib.suppress(Exception):
                             await websocket.send_json({"event": "clear", "stream_sid": leg.stream_sid})
@@ -1128,15 +1228,12 @@ async def serve_google_call(
                     return
                 call_diag["audio_processing_consent"] = True
                 call_diag["recording_consent"] = True
-                await play_text(
-                    "For AI assistance, press 1. "
-                    "For a live translated call, press 2. "
-                    "To act as Vodacomm Employee SalesRep Ronny in Siebel, press 3. "
-                    "To act as Vodacomm Employee Customer Care Rep John, press 4. "
-                    "To act as a Vodacomm Customer for self-service support, press 5.",
-                    "en", turn_epoch, allow_barge_in=False,
+                early_choice = await _play_service_menu(
+                    play_text, websocket, leg, lang="en", epoch=turn_epoch
                 )
-                service_choice = await _wait_for_service_choice(websocket, leg)
+                service_choice = early_choice or await _wait_for_service_choice(
+                    websocket, leg, timeout=20.0
+                )
                 call_diag["selected_service"] = service_choice
                 if service_choice == "translated_call":
                     call_diag["translation_requested"] = True
@@ -1215,7 +1312,7 @@ async def serve_google_call(
                         except WebSocketDisconnect:
                             raise
                         except Exception as exc:
-                            if call_diag.get("translation_requested"):
+                            if call_diag.get("translation_requested") or call_diag.get("persona_switch_requested"):
                                 pass
                             elif call_diag["media_events_received"]:
                                 raise
@@ -1223,6 +1320,13 @@ async def serve_google_call(
                                 call_diag["live_fallback"] = type(exc).__name__[:48]
                                 live_failed = True
                                 break
+
+                        if call_diag.get("persona_switch_requested"):
+                            call_diag["persona_switch_requested"] = False
+                            ack = greeting_for_service(call_state.get("selected_service") or "siebel_sales")
+                            with contextlib.suppress(Exception):
+                                await play_text(ack, call_language, turn_epoch, allow_barge_in=True)
+                            continue
 
                         if call_diag["translation_requested"] and translation_manager:
                             try:

@@ -27,7 +27,7 @@ class SiebelConfig:
     base_url: str = os.getenv("SIEBEL_REST_URL", "https://127.0.0.1/siebel/v1.0/data/")
     host_header: str = os.getenv("SIEBEL_HOST_HEADER", "siebelvm.shreejientserv.in")
     verify_ssl: bool = os.getenv("SIEBEL_VERIFY_SSL", "false").lower() in ("true", "1", "yes")
-    timeout_sec: float = float(os.getenv("SIEBEL_TIMEOUT_SEC", "15"))
+    timeout_sec: float = float(os.getenv("SIEBEL_TIMEOUT_SEC", "45"))
     default_org: str = os.getenv("SIEBEL_DEFAULT_ORG", "Default Organization")
     default_org_id: str = os.getenv("SIEBEL_DEFAULT_ORG_ID", "0-R9NH")
 
@@ -76,8 +76,24 @@ def explain_siebel_error(status_code: int, raw_error: str, action: str, entity: 
         return (
             f"Record Not Found: No {entity} was found matching the request, or your current Siebel position does not have visibility to view it."
         )
-    if status_code == 401:
+    if code in ("SBL-DAT-00227", "SBL-DAT-00825") or "eai siebel adapter" in text.lower():
+        return (
+            f"Siebel REST access is blocked for `{user}` (Business Service **EAI Siebel Adapter**). "
+            "Usually the login is missing **Siebel Administrator** (or EAI) responsibility, "
+            "or EAI Object Manager needs a refresh after a responsibility change. "
+            "This is not an invalid password."
+        )
+    if status_code == 401 and (
+        "invalid username or password" in text.lower()
+        or "authentication failed" in text.lower()
+        or "not correct" in text.lower()
+    ):
         return f"Authentication Failed: Invalid Siebel username or password for user '{user}'."
+    if status_code == 401:
+        return (
+            f"Siebel refused the session for `{user}` (HTTP 401): {text}. "
+            "If the message mentions EAI Siebel Adapter, fix responsibilities — not the password."
+        )
 
     return f"Siebel {action} on {entity} failed (HTTP {status_code}): {text}"
 
@@ -398,6 +414,64 @@ class SiebelClient:
 
         return None
 
+    def _sql_assets_by_account(self, account_name_or_id: str, page_size: int = 15) -> List[Dict[str, Any]]:
+        """Classroom fallback when Asset REST IO is unavailable / position-invisible."""
+        import subprocess
+
+        ref = (account_name_or_id or "").replace("'", "''")
+        sqlplus = os.getenv(
+            "SIEBEL_SQLPLUS",
+            r"C:\app\oracle\product\19.0.0\dbhome_1\bin\sqlplus.exe",
+        )
+        db = os.getenv("SIEBEL_DB_CONN", "SIEBEL/SIEBEL123@127.0.0.1:1521/SIEBDB")
+        # Match by account Id or Name
+        sql = f"""
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0 VERIFY OFF LINESIZE 400
+SELECT A.ROW_ID||'|'||NVL(NULLIF(TRIM(A.NAME),''), NVL(P.NAME,'(asset)'))||'|'||NVL(A.STATUS_CD,'')||'|'||
+       NVL(A.SERIAL_NUM,'')||'|'||NVL(A.OWNER_ACCNT_ID,'')||'|'||NVL(O.NAME,'')
+  FROM SIEBEL.S_ASSET A
+  LEFT JOIN SIEBEL.S_PROD_INT P ON P.ROW_ID=A.PROD_ID
+  LEFT JOIN SIEBEL.S_ORG_EXT O ON O.ROW_ID=A.OWNER_ACCNT_ID
+ WHERE A.OWNER_ACCNT_ID = '{ref}'
+    OR A.OWNER_ACCNT_ID IN (SELECT ROW_ID FROM SIEBEL.S_ORG_EXT WHERE UPPER(NAME)=UPPER('{ref}'))
+    OR UPPER(O.NAME)=UPPER('{ref}')
+ FETCH FIRST {int(page_size)} ROWS ONLY;
+EXIT
+"""
+        try:
+            proc = subprocess.run(
+                [sqlplus, "-S", db],
+                input=sql,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            out = proc.stdout or ""
+        except Exception as e:
+            logger.warning("Asset SQL fallback failed: %s", e)
+            return []
+        items: List[Dict[str, Any]] = []
+        for line in out.splitlines():
+            line = line.strip()
+            if "|" not in line or line.upper().startswith("SELECT") or "ORA-" in line.upper():
+                continue
+            parts = line.split("|")
+            if len(parts) < 3 or not parts[0]:
+                continue
+            items.append(
+                {
+                    "Id": parts[0],
+                    "Name": parts[1],
+                    "Product Name": parts[1],
+                    "Status": parts[2] if len(parts) > 2 else "",
+                    "Asset Status": parts[2] if len(parts) > 2 else "",
+                    "Serial Number": parts[3] if len(parts) > 3 else "",
+                    "Account Id": parts[4] if len(parts) > 4 else "",
+                    "Owner Account Name": parts[5] if len(parts) > 5 else account_name_or_id,
+                }
+            )
+        return items
+
     def query_assets_by_account(
         self,
         account_name_or_id: str,
@@ -406,12 +480,54 @@ class SiebelClient:
         password: str = "TRAINEE00",
     ) -> List[Dict[str, Any]]:
         """Retrieve Assets associated with an account (by Account Id or Name)."""
-        search_spec = (
-            f"[Account Id] = '{account_name_or_id}' OR "
-            f"[Owner Account Name] = '{account_name_or_id}' OR "
-            f"[Account Name] = '{account_name_or_id}'"
-        )
+        ref = (account_name_or_id or "").strip()
+        acct_id = ref
+        # Prefer ROW_ID; resolve Name → Id so Cloud Run can use Account child REST
+        # (standalone Asset IOs are inactive on this classroom; SQL fallback is local-only).
+        looks_like_id = bool(re.fullmatch(r"[0-9A-Za-z][\w-]{2,}", ref)) and " " not in ref
+        if ref and not looks_like_id:
+            try:
+                found = self.query_accounts(
+                    search_spec=f"[Name] = '{ref.replace(chr(39), chr(39)+chr(39))}'",
+                    page_size=3,
+                    fields="Id,Name",
+                    username=username,
+                    password=password,
+                )
+                if not found:
+                    found = self.query_accounts(
+                        search_spec=f"[Name] LIKE '{ref.replace(chr(39), chr(39)+chr(39))}*'",
+                        page_size=3,
+                        fields="Id,Name",
+                        username=username,
+                        password=password,
+                    )
+                if found and found[0].get("Id"):
+                    acct_id = found[0]["Id"]
+            except SiebelRestError:
+                pass
+
         fields = "Id,Name,Product Name,Status,Asset Status,Serial Number,Account Id,Owner Account Name"
+        # Working path on this install: Account → Asset Mgmt - Asset child
+        if acct_id and re.fullmatch(r"[0-9A-Za-z][\w-]{2,}", acct_id):
+            child = (
+                f"Account/Account/{urllib.parse.quote(acct_id)}/Asset Mgmt - Asset"
+                f"?pageSize={page_size}&fields={urllib.parse.quote(fields)}"
+            )
+            try:
+                res = self.execute(child, method="GET", username=username, password=password, entity="Asset")
+                items = res.get("items", [])
+                parsed = [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+                if parsed:
+                    return parsed
+            except SiebelRestError:
+                pass
+
+        search_spec = (
+            f"[Account Id] = '{acct_id}' OR "
+            f"[Owner Account Name] = '{ref}' OR "
+            f"[Account Name] = '{ref}'"
+        )
         path = (
             f"Asset Management - Asset/Asset Management - Asset"
             f"?pageSize={page_size}&fields={urllib.parse.quote(fields)}"
@@ -420,24 +536,27 @@ class SiebelClient:
         try:
             res = self.execute(path, method="GET", username=username, password=password, entity="Asset")
             items = res.get("items", [])
-            return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
-        except SiebelRestError as e:
-            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
-                return []
-            # Fallback BC path used on some telecom installs
-            alt = (
-                f"Asset/Asset?pageSize={page_size}"
-                f"&fields={urllib.parse.quote('Id,Name,Status,Serial Number,Account Id')}"
-                f"&searchspec={urllib.parse.quote(search_spec)}"
-            )
-            try:
-                res_alt = self.execute(alt, method="GET", username=username, password=password, entity="Asset")
-                items = res_alt.get("items", [])
-                return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
-            except SiebelRestError as e2:
-                if e2.status_code == 404 or e2.siebel_code == "SBL-DAT-00468":
-                    return []
-                raise e
+            parsed = [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+            if parsed:
+                return parsed
+        except SiebelRestError:
+            pass
+        alt = (
+            f"Asset/Asset?pageSize={page_size}"
+            f"&fields={urllib.parse.quote('Id,Name,Status,Serial Number,Account Id')}"
+            f"&searchspec={urllib.parse.quote(search_spec)}"
+        )
+        try:
+            res_alt = self.execute(alt, method="GET", username=username, password=password, entity="Asset")
+            items = res_alt.get("items", [])
+            parsed = [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+            if parsed:
+                return parsed
+        except SiebelRestError:
+            pass
+
+        # SQL fallback — local classroom only (Cloud Run has no sqlplus)
+        return self._sql_assets_by_account(ref or acct_id, page_size=page_size)
 
     def create_service_request(
         self,

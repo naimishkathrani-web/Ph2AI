@@ -98,6 +98,21 @@ def test_live_call_request_handoff_catches_assistance_and_direct_dial_requests()
     assert TranslationCallManager.is_call_request("I want to talk to my wife")
     assert TranslationCallManager.is_call_request("Please dial 919110829693")
     assert not TranslationCallManager.is_call_request("Can you search for jobs available today?")
+    # Bare phone numbers (Option 5 verify) must not count as call/translation intent
+    assert not TranslationCallManager.is_call_request("919876543210")
+    assert not TranslationCallManager.is_call_request("my account number is 9876543210")
+
+
+def test_explicit_live_translation_request_is_strict():
+    detect = TranslationCallManager.is_explicit_live_translation_request
+    assert detect("help me with live translation call")
+    assert detect("I want a live translation call please")
+    assert detect("start live translation")
+    assert detect("help me with a translated call")
+    assert not detect("919876543210")
+    assert not detect("please verify my number 9876543210")
+    assert not detect("how does live translation work")
+    assert not detect("call my wife")
 
 
 def test_translation_phone_and_language_normalization():

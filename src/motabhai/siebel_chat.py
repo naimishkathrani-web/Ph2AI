@@ -16,6 +16,19 @@ from typing import Any, Dict, List, Optional
 from motabhai.siebel import SiebelClient, SiebelConfig, SiebelRestError
 from motabhai.siebel_personas import PERSONAS, display_for_login, get_persona, resolve_login_from_text
 from motabhai.siebel_tools import execute_siebel_tool
+from motabhai.siebel_contact_flow import (
+    clear_draft as clear_contact_draft,
+    has_draft as has_contact_draft,
+    is_contact_intent,
+    is_switch_away_intent,
+    process_contact_message,
+)
+from motabhai.siebel_curriculum import format_agenda_reply, match_agenda
+from motabhai.siebel_o2c_flow import (
+    has_draft as has_o2c_draft,
+    is_o2c_intent,
+    process_o2c_message,
+)
 
 logger = logging.getLogger(__name__)
 client = SiebelClient()
@@ -442,21 +455,55 @@ def process_chat_message(
             resolved = match_trainee.group(1).upper()
         if resolved:
             persona = get_persona(resolved)
-            return {
-                "reply": (
-                    f"**Connected as {persona['role_title']}.**\n\n"
-                    f"Siebel session uses position **{persona['position_label']}** "
-                    f"(Option {persona['option']}). "
-                    "You can pull records you own/create; updates outside your position will be denied by Siebel."
-                ),
-                "active_user": persona["login"],
-                "active_persona": persona["role_title"],
-                "action_taken": "switch_user",
-            }
+            try:
+                from motabhai.siebel_session import build_welcome_greeting
+
+                greet = build_welcome_greeting(persona["login"], mode="demo")
+                return {
+                    "reply": greet["greeting"],
+                    "active_user": persona["login"],
+                    "active_persona": persona["role_title"],
+                    "action_taken": "switch_user",
+                    "open_opportunities": greet.get("open_opportunities"),
+                    "orders_in_progress": greet.get("orders_in_progress"),
+                }
+            except Exception:
+                return {
+                    "reply": f"Welcome to Siebel AI assistant, Mr. {persona['display_name'].split()[0]}. How may I help you today?",
+                    "active_user": persona["login"],
+                    "active_persona": persona["role_title"],
+                    "action_taken": "switch_user",
+                }
 
     # 2. Option 5 / customer self-service (TRAINEE12 service account)
     # Only for explicit customer complaints / modify requests — not employee "show assets".
     is_customer_session = user == "TRAINEE12"
+    issue_words = (
+        "billing",
+        "bill",
+        "broadband",
+        "outage",
+        "invoice",
+        "internet",
+        "wifi",
+        "wi-fi",
+        "fiber",
+        "connection",
+        "connectivity",
+        "slow",
+        "down",
+        "not working",
+        "can't connect",
+        "cannot connect",
+        "no signal",
+        "service request",
+        "raise a ticket",
+        "open a ticket",
+        "complaint",
+        "issue",
+        "problem",
+        "help",
+    )
     is_customer_complaint = any(
         k in msg
         for k in (
@@ -466,20 +513,34 @@ def process_chat_message(
             "fiber is down",
             "complaint",
             "overcharg",
+            "internet",
+            "connection issue",
+            "having issues",
+            "having a problem",
+            "not working",
         )
     ) or (
         "naimish" in msg
-        and any(k in msg for k in ("bill", "broadband", "fiber", "issue", "invoice"))
+        and any(k in msg for k in ("bill", "broadband", "fiber", "issue", "invoice", "internet"))
     )
     is_asset_modify = ("modify" in msg and "asset" in msg) or (
         "naimish" in msg and "upgrade" in msg
+    ) or (
+        is_customer_session
+        and any(k in msg for k in ("upgrade", "modify my", "change my speed", "asset modify"))
     )
     if is_customer_complaint or is_asset_modify or (
-        is_customer_session and any(k in msg for k in ("billing", "bill", "broadband", "outage", "invoice"))
+        is_customer_session and any(k in msg for k in issue_words)
     ):
         service_user = "TRAINEE12"
         phone = customer_phone or "+919876543210"
-        if is_asset_modify or ("modify" in msg and is_customer_session):
+        # Soft help / greeting-only should not create an SR
+        if is_customer_session and re.fullmatch(
+            r"(hi|hello|hey|help|help me|what can you do)[.!]?",
+            msg.strip(),
+        ):
+            pass  # fall through to examples / other handlers
+        elif is_asset_modify or ("modify" in msg and is_customer_session and "asset" in msg):
             result = execute_siebel_tool(
                 "request_asset_modification",
                 {
@@ -502,74 +563,188 @@ def process_chat_message(
                 "action_taken": "asset_modify_request",
                 "data": result,
             }
-
-        if "billing" in msg or "bill" in msg or "overcharg" in msg or "invoice" in msg:
-            abstract = "Customer disputed monthly broadband charges"
-            summary_desc = (
-                f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
-                f"from {phone}. Customer reported billing dispute on high-speed fiber broadband. "
-                "Requested callback from Billing Team regarding usage vs billing overage."
+        elif is_customer_complaint or (
+            is_customer_session
+            and any(
+                k in msg
+                for k in (
+                    "billing",
+                    "bill",
+                    "broadband",
+                    "outage",
+                    "invoice",
+                    "internet",
+                    "wifi",
+                    "fiber",
+                    "connection",
+                    "connectivity",
+                    "slow",
+                    "down",
+                    "not working",
+                    "issue",
+                    "problem",
+                    "complaint",
+                    "ticket",
+                    "service request",
+                )
             )
-        else:
-            abstract = "Fiber Broadband Connectivity Disruption"
-            summary_desc = (
-                f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
-                f"from {phone}. Customer reported unexpected connection downtime. Dispatched to Network Operations."
-            )
+        ):
+            if "billing" in msg or "bill" in msg or "overcharg" in msg or "invoice" in msg:
+                abstract = "Customer disputed monthly broadband charges"
+                summary_desc = (
+                    f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
+                    f"from {phone}. Customer reported billing dispute on high-speed fiber broadband. "
+                    "Requested callback from Billing Team regarding usage vs billing overage."
+                )
+            else:
+                abstract = "Fiber Broadband Connectivity Disruption"
+                summary_desc = (
+                    f"Inbound Phone Call received on {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')} "
+                    f"from {phone}. Customer reported: {raw[:240]}. Dispatched to Network Operations."
+                )
 
-        result = execute_siebel_tool(
-            "create_service_request",
-            {
-                "abstract": abstract,
-                "description": summary_desc,
-                "phone_number": phone,
-            },
-            username=service_user,
-            password=service_user,
-            default_phone=phone,
-        )
-        lookup = execute_siebel_tool(
-            "lookup_customer_by_phone",
-            {"phone_number": phone},
-            username=service_user,
-            password=service_user,
-            default_phone=phone,
-        )
-        customer_name = (lookup.get("customer") or {}).get("full_name") or "Mr. Naimish"
-        account_name = (lookup.get("customer") or {}).get("account_name") or "Alpha Telecom"
-        sr_num = result.get("sr_number") or "pending"
-        if not result.get("ok"):
+            result = execute_siebel_tool(
+                "create_service_request",
+                {
+                    "abstract": abstract,
+                    "description": summary_desc,
+                    "phone_number": phone,
+                },
+                username=service_user,
+                password=service_user,
+                default_phone=phone,
+            )
+            lookup = execute_siebel_tool(
+                "lookup_customer_by_phone",
+                {"phone_number": phone},
+                username=service_user,
+                password=service_user,
+                default_phone=phone,
+            )
+            customer_name = (lookup.get("customer") or {}).get("full_name") or "Mr. Naimish"
+            account_name = (lookup.get("customer") or {}).get("account_name") or "Alpha Telecom"
+            sr_num = result.get("sr_number") or "pending"
+            if not result.get("ok"):
+                return {
+                    "reply": f"Welcome to Vodacomm, {customer_name}. We encountered an issue logging your request: {result.get('summary')}",
+                    "active_user": service_user,
+                    "active_persona": display_for_login(service_user),
+                    "action_taken": "error",
+                }
+            reply = (
+                f"**Welcome to Vodacomm, {customer_name}!**\n\n"
+                f"*(Plays 3 seconds of comfort chime while checking Siebel account...)*\n\n"
+                f"I found your account for **{account_name}**. "
+                f"I have logged high-priority **Service Request #{sr_num}** and our team will connect within 24–48 hours.\n\n"
+                f"- **Ticket Number**: `{sr_num}`\n"
+                f"- **Account**: {account_name}\n"
+                f"- **Status**: Open (Priority: High)\n"
+                f"- **Channel**: Option 5 self-service (service account)\n"
+                f"- **Call Timestamp**: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
+                f"Is there anything else I can assist you with today, {customer_name}?"
+            )
             return {
-                "reply": f"Welcome to Vodacomm, {customer_name}. We encountered an issue logging your request: {result.get('summary')}",
+                "reply": reply,
                 "active_user": service_user,
                 "active_persona": display_for_login(service_user),
-                "action_taken": "error",
+                "action_taken": "customer_complaint_sr_created",
+                "audio_effect": "music",
+                "data": result,
             }
-        reply = (
-            f"**Welcome to Vodacomm, {customer_name}!**\n\n"
-            f"*(Plays 3 seconds of comfort chime while checking Siebel account...)*\n\n"
-            f"I found your account for **{account_name}**. "
-            f"I have logged high-priority **Service Request #{sr_num}** and our team will connect within 24–48 hours.\n\n"
-            f"- **Ticket Number**: `{sr_num}`\n"
-            f"- **Account**: {account_name}\n"
-            f"- **Status**: Open (Priority: High)\n"
-            f"- **Channel**: Option 5 self-service (service account)\n"
-            f"- **Call Timestamp**: {datetime.datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S UTC')}\n\n"
-            f"Is there anything else I can assist you with today, {customer_name}?"
-        )
-        return {
-            "reply": reply,
-            "active_user": service_user,
-            "active_persona": display_for_login(service_user),
-            "action_taken": "customer_complaint_sr_created",
-            "audio_effect": "music",
-            "data": result,
-        }
 
     persona_label = display_for_login(user) if user in PERSONAS else user
 
+    # 2b. Create Contact / continue contact draft (employees + lab-style create)
+    # Must run BEFORE the broad "contact" query matcher below.
+    # Stale drafts must not swallow product / O2C / other asks (empty reply bug).
+    if user != "TRAINEE12" and has_contact_draft(user) and is_switch_away_intent(raw) and not is_contact_intent(raw):
+        clear_contact_draft(user)
+    elif user != "TRAINEE12" and (has_contact_draft(user) or is_contact_intent(raw)):
+        try:
+            result = process_contact_message(raw, user)
+            if result.get("switch_away"):
+                clear_contact_draft(user)
+                # Fall through to product / O2C / other demo intents
+            else:
+                result.setdefault("active_user", user)
+                result.setdefault("active_persona", persona_label)
+                result.setdefault("mode", "demo")
+                result.setdefault("engine", "contact-assistant")
+                return result
+        except SiebelRestError as e:
+            return {
+                "reply": (
+                    f"**{persona_label}**\n\n"
+                    f"{e.explanation}\n\n"
+                    "Siebel REST timed out or refused the call. Say **Help me create a contact** to retry."
+                ),
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "contact_error",
+            }
+        except Exception as e:
+            logger.exception("Demo contact assistant failed")
+            return {
+                "reply": (
+                    f"**{persona_label}**\n\n"
+                    f"Contact assistant error: `{e}`.\n"
+                    "Say **Help me create a contact** to try again."
+                ),
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "contact_error",
+            }
+
+    if msg.strip() in {"try again", "retry", "again"}:
+        return {
+            "reply": (
+                f"**{persona_label}**\n\n"
+                "Retry what you need explicitly, for example:\n"
+                "- `Help me create a contact`\n"
+                "- `Help me create a product`\n"
+                "- `Opportunity to Quote to Order to Asset`\n"
+                "- `Show my accounts`\n"
+                "- `I am having issues with my internet` *(Opt 5)*"
+            ),
+            "active_user": user,
+            "active_persona": persona_label,
+            "action_taken": "retry_hint",
+        }
+
+    # 2c. Opportunity → Quote → Order → Asset (same live coach as Trainee Lab)
+    if has_o2c_draft(user) or is_o2c_intent(raw):
+        try:
+            result = process_o2c_message(raw, user)
+            result.setdefault("active_user", user)
+            result.setdefault("active_persona", persona_label)
+            result.setdefault("mode", "demo")
+            result.setdefault("engine", "o2c-assistant")
+            return result
+        except Exception as e:
+            logger.exception("Demo O2C assistant failed")
+            return {
+                "reply": f"**{persona_label}**\n\nOpportunity→Asset assistant error: `{e}`. Say `cancel` and retry.",
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "o2c_error",
+                "engine": "o2c-assistant",
+            }
+
+    # 2d. Product / marketing curriculum (classroom coach — same agendas as Lab)
+    agenda = match_agenda(raw)
+    if agenda and agenda not in ("add_contact", "o2c", "opportunity_to_asset", "commercial_spine"):
+        return {
+            "reply": format_agenda_reply(agenda, trainee=user),
+            "active_user": user,
+            "active_persona": persona_label,
+            "mode": "demo",
+            "engine": "curriculum",
+            "agenda": agenda,
+            "action_taken": "curriculum_coach",
+        }
+
     # 3. Assets under account
-    if "asset" in msg:
+    if re.search(r"\bassets?\b", msg) and not is_o2c_intent(raw):
         target_acct = "Alpha Telecom Ph2AI Demo"
         if "alpha" not in msg:
             m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
@@ -589,26 +764,40 @@ def process_chat_message(
             "records": result.get("items") or [],
         }
 
-    # 4. Pull contacts under account
-    if any(k in msg for k in ("contacts", "contact")):
+    # 4. Pull contacts under account (query only — not "create contact")
+    if re.search(r"\b(pull|show|list|get|find)\b.*\bcontacts?\b", msg) or (
+        "contacts" in msg and "create" not in msg
+    ):
         target_acct = "Alpha Telecom Ph2AI Demo"
         m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
         if m:
             extracted = m.group(1).strip()
             target_acct = "Alpha Telecom Ph2AI Demo" if "alpha" in extracted.lower() else extracted
-        result = execute_siebel_tool(
-            "query_contacts",
-            {"account_name": target_acct},
-            username=user,
-            password=user,
-        )
-        return {
-            "reply": f"**{persona_label}**\n\n{result.get('summary')}",
-            "active_user": user,
-            "active_persona": persona_label,
-            "action_taken": "query_contacts",
-            "records": result.get("items") or [],
-        }
+        try:
+            result = execute_siebel_tool(
+                "query_contacts",
+                {"account_name": target_acct},
+                username=user,
+                password=user,
+            )
+            return {
+                "reply": f"**{persona_label}**\n\n{result.get('summary')}",
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "query_contacts",
+                "records": result.get("items") or [],
+            }
+        except Exception as e:
+            return {
+                "reply": (
+                    f"**{persona_label}**\n\n"
+                    f"Could not load contacts right now (`{e}`). "
+                    "Try again in a moment, or use **Show my accounts** first."
+                ),
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "query_contacts_error",
+            }
 
     # 5. Pull service requests under account
     if any(k in msg for k in ("service request", "service requests", "ticket", "tickets")) or re.search(r"\bsr\b", msg):
@@ -703,10 +892,30 @@ def process_chat_message(
             password=user,
         )
         if not result.get("ok"):
+            summary = result.get("summary") or "Update was blocked by Siebel."
+            code = result.get("siebel_code") or ""
+            # Workspace / write-lock noise should not look like a position-security demo win
+            if "SBL-APS-00802" in summary or code == "SBL-APS-00802":
+                return {
+                    "reply": (
+                        f"**Siebel could not save the Account update right now** (`SBL-APS-00802`).\n\n"
+                        "This is usually a temporary write/workspace lock on the server — not the Options 3/4 "
+                        "position-visibility lesson.\n\n"
+                        f"**Try next:**\n"
+                        f"1. Retry in a minute, or update **Description** in Call Center UI as `{user}`.\n"
+                        f"2. For the visibility demo, switch to **Opt 4 · John** and try updating Alpha — "
+                        f"a true denial looks like **SBL-DAT-00409 / Access Denied**.\n\n"
+                        f"_Detail:_ {summary}"
+                    ),
+                    "active_user": user,
+                    "active_persona": persona_label,
+                    "action_taken": "write_blocked",
+                    "data": result,
+                }
             return {
                 "reply": (
                     f"**Siebel Security Policy Enforced for {persona_label}:**\n\n"
-                    f"{result.get('summary')}\n\n"
+                    f"{summary}\n\n"
                     "SalesRep Ronny owns West sales accounts; Care Rep John cannot update them, and vice versa for care-owned data."
                 ),
                 "active_user": user,
@@ -730,9 +939,13 @@ def process_chat_message(
             "- `Act as Vodacomm Employee SalesRep Ronny` *(Option 3)*\n"
             "- `Act as Vodacomm Employee Customer Care Rep John` *(Option 4)*\n"
             "- `Act as Vodacomm Customer` *(Option 5)*\n"
+            "- `Help me create a contact`\n"
+            "- `Help me create a product` / `Complex product`\n"
+            "- `Opportunity → Quote → Order → Asset`\n"
             "- `Show my accounts`\n"
             "- `Pull contacts under account Alpha Telecom Ph2AI Demo`\n"
             "- `Update account Alpha Telecom Ph2AI Demo description to testing security boundary`\n"
+            "- `I am having issues with my internet` *(Opt 5 SR)*\n"
             "- `I am Naimish (+919876543210), I have a billing issue`\n"
             "- `I am Naimish (+919876543210), please modify my broadband asset to upgrade speed`"
         ),

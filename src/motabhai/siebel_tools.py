@@ -318,6 +318,54 @@ def execute_siebel_tool(
                 "item": sr,
             }
 
+        if name == "create_account":
+            acct_name = (args.get("name") or "").strip()
+            if not acct_name:
+                return {"ok": False, "summary": "Account Name is required before create."}
+            location = (args.get("location") or "").strip()
+            description = (args.get("description") or f"Created via Trainee Lab by {user}").strip()
+            try:
+                created = _client.create_account(
+                    name=acct_name,
+                    location=location,
+                    description=description,
+                    username=user,
+                    password=pwd,
+                )
+            except SiebelRestError as e:
+                # REST insert can fail (e.g. SBL-APS-00802 / org user-key). Coach UI path.
+                return {
+                    "ok": False,
+                    "summary": (
+                        f"Siebel REST could not insert Account '{acct_name}' ({e.siebel_code or e.status_code}).\n\n"
+                        "**UI coach (Call Center → Accounts → New):**\n"
+                        f"- Name: `{acct_name}`\n"
+                        f"- Location: `{location or '(set your city)'}`\n"
+                        f"- Description: `{description}`\n"
+                        "- Save (Ctrl+S). Success = account appears in your list.\n"
+                        f"_Raw: {e.explanation}_"
+                    ),
+                    "siebel_code": e.siebel_code,
+                    "status_code": e.status_code,
+                    "ui_coached": True,
+                }
+            rid = created.get("Id")
+            return {
+                "ok": True,
+                "summary": (
+                    f"Created Account '{acct_name}'"
+                    + (f" in {location}" if location else "")
+                    + (f" (Id: {rid})." if rid else ".")
+                ),
+                "item": created,
+            }
+
+        if name.lower().startswith("delete") or name.lower() in {"remove_record", "delete_record"}:
+            return {
+                "ok": False,
+                "summary": "Delete operations are disabled in Trainee Lab / Ph2AI Siebel chat.",
+            }
+
         return {"ok": False, "summary": f"Unknown Siebel tool: {name}"}
     except SiebelRestError as e:
         logger.warning("Siebel tool %s failed for %s: %s", name, user, e.explanation)

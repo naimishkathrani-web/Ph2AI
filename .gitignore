@@ -11,6 +11,14 @@ __pycache__/
 /dist/
 *.log
 
+# Secrets and local ADC — never push
+/config/
+/data/
+**/application_default_credentials.json
+**/gemini_api_key.txt
+*.pem
+*.key
+
 # Separate Exotel lab credentials, runtime data, and development environment
 practice/exotel-lab/.env.lab
 practice/exotel-lab/.lab-private/

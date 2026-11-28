@@ -12,9 +12,11 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from fastapi import FastAPI, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 from starlette.websockets import WebSocketState
 
 from motabhai.bridge import BridgeError, BridgeRegistry
+from motabhai.public_landing import landing_html
 from motabhai.sms import router as sms_router
 from motabhai.siebel_chat import router as siebel_router
 
@@ -339,6 +341,11 @@ def create_app(settings: Settings | None = None):
     def authorized(value):
         return bool(config.token and value and
                     secrets.compare_digest(config.token.encode(), value.encode()))
+
+    @app.get("/", response_class=HTMLResponse)
+    async def public_landing():
+        """Judge / auto-check landing: telephony-first briefing with Exotel dial number."""
+        return HTMLResponse(content=landing_html())
 
     @app.get("/health")
     async def health():
