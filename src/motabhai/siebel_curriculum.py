@@ -259,7 +259,8 @@ AGENDAS: Dict[str, Dict[str, Any]] = {
                 "what": "You → Gemini → tools → Ph2AI bridge → Siebel Inbound REST → Business Component → Database",
                 "why": "Siebel remains system of record; AI never invents ROW_IDs.",
                 "how": (
-                    "Chat posts to local bridge :8088. Lab mode uses Gemini function calling. "
+                    "Chat posts to Ph2AI `/siebel/api/chat` (local bridge :8088 only for co-located labs). "
+                    "Lab mode uses Gemini function calling. "
                     "Voice uses Gemini Live on Cloud Run with the same Siebel tools. "
                     "Auth is Basic auth as your TRAINEE login (password=username)."
                 ),

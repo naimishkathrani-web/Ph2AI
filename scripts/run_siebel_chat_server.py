@@ -3,6 +3,11 @@
 Exposes:
 - Web Chat UI: http://127.0.0.1:8088/chat
 - Chat API:    http://127.0.0.1:8088/api/chat  (mode=demo|lab)
+
+Production split-host setup:
+- Prefer the main Ph2AI service routes: https://ph2ai.shreejientserv.in/siebel/api/chat
+- Training HTML (siebel_ai_chat.html) should set window.SIEBEL_CHAT_API to that URL
+  when the portal is not co-located with this :8088 process.
 """
 import sys
 import os

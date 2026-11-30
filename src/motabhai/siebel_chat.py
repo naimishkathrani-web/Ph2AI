@@ -957,20 +957,42 @@ def process_chat_message(
 # Optional FastAPI router support
 try:
     from fastapi import APIRouter
+    from fastapi import Query
     from fastapi.responses import HTMLResponse
-    from pydantic import BaseModel
+    from pydantic import BaseModel, Field
+
+    from motabhai.siebel_lab_agent import process_lab_message
+    from motabhai.siebel_session import build_welcome_greeting
 
     class ChatRequest(BaseModel):
         message: str
         current_user: str = DEFAULT_USER
         customer_phone: Optional[str] = "+919876543210"
         session_id: Optional[str] = "default"
+        mode: str = "demo"
+        history: List[Dict[str, str]] = Field(default_factory=list)
 
     router = APIRouter(prefix="/siebel", tags=["siebel"])
 
     @router.post("/api/chat")
     async def chat_endpoint(req: ChatRequest):
+        mode = (req.mode or "demo").lower().strip()
+        if mode == "lab":
+            return process_lab_message(
+                req.message,
+                current_user=req.current_user,
+                history=req.history or [],
+            )
         return process_chat_message(req.message, req.current_user, req.customer_phone)
+
+    @router.get("/api/greeting")
+    async def greeting_endpoint(
+        user: str = Query(default=DEFAULT_USER),
+        current_user: Optional[str] = Query(default=None),
+        mode: str = Query(default="demo"),
+    ):
+        login = (current_user or user or DEFAULT_USER).strip()
+        return build_welcome_greeting(login, mode=mode)
 
     @router.get("/chat", response_class=HTMLResponse)
     async def chat_ui():
