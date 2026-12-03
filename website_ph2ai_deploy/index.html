@@ -4,45 +4,304 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#080c18">
-  <meta name="description" content="Ph2AI brings a voice AI assistant and live language translation to ordinary phone calls.">
-  <title>Ph2AI — Voice in. Meaning across.</title>
+  <meta name="description" content="Ph2AI is a live prototype: phone AI assistance, live translation calls, and Oracle Siebel CRM over voice and chat.">
+  <title>Ph2AI — Call and chat into the enterprise</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    :root{--bg:#080c18;--bg2:#0e172a;--panel:#121d31;--white:#f5f8ff;--muted:#aebbd0;--blue:#42b8ff;--cyan:#2de2d1;--orange:#ff9b55;--coral:#ff657a;--green:#8ce1a8;--line:#25334a;--mono:'DM Mono',monospace;--sans:'Space Grotesk',Arial,sans-serif}
-    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--white);font-family:var(--sans);line-height:1.55}a{color:inherit}button{font:inherit}.wrap{width:min(1180px,calc(100% - 44px));margin:auto}.nav{position:absolute;inset:0 0 auto;z-index:5;padding:20px 0;border-bottom:1px solid #ffffff12}.nav-in{display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-weight:700;letter-spacing:.02em}.brand-mark{width:34px;height:34px;border:1.5px solid var(--cyan);border-radius:50%;display:grid;place-items:center;color:var(--cyan);font:500 12px var(--mono);box-shadow:0 0 18px #2de2d155}.nav-links{display:flex;gap:26px;align-items:center;font:12px var(--mono);letter-spacing:.04em;color:var(--muted)}.nav-links a{text-decoration:none}.nav-links a:hover{color:var(--cyan)}.nav-cta{padding:10px 15px;border:1px solid #42b8ff88;border-radius:999px;color:var(--white)!important}
-    .hero{position:relative;min-height:760px;height:min(920px,100vh);display:flex;align-items:center;overflow:hidden;background:var(--bg)}.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#080c18 0%,#080c18ed 27%,#080c1870 53%,#080c1808 100%),url('images/ph2ai_bridge_hero.png') 58% center/cover no-repeat;transform:scale(1.015);animation:heroDrift 18s ease-in-out infinite alternate}.hero:after{content:"";position:absolute;inset:auto 0 0;height:180px;background:linear-gradient(0deg,var(--bg),transparent)}@keyframes heroDrift{to{transform:scale(1.055) translateX(-.5%)}}.hero-copy{position:relative;z-index:1;padding-top:78px;max-width:680px}.eyebrow{font:12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);display:flex;gap:12px;align-items:center}.eyebrow:before{content:"";width:30px;height:1px;background:var(--cyan)}h1{font-size:clamp(48px,7vw,88px);line-height:.99;letter-spacing:-.06em;margin:30px 0 24px;max-width:780px}.hero p{font-size:19px;color:#d0d9e9;max-width:540px;line-height:1.55;margin:0}.actions{display:flex;flex-wrap:wrap;gap:13px;margin-top:34px}.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 20px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:600;transition:transform .2s,box-shadow .2s}.button:hover{transform:translateY(-2px)}.button-primary{background:var(--cyan);color:#041018;box-shadow:0 0 28px #2de2d14a}.button-ghost{border:1px solid #c7d4e65c;background:#0a1021aa;color:var(--white)}.hero-foot{display:flex;align-items:center;gap:13px;margin-top:30px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#b8c5d8}.judge-call{margin-top:22px;padding:17px 19px;border:1px solid #2de2d177;border-radius:16px;background:linear-gradient(115deg,#0d1a2ddd,#0d1a2d99);box-shadow:0 14px 55px #0005;max-width:660px}.judge-label{font:10px var(--mono);letter-spacing:.13em;color:var(--cyan);text-transform:uppercase}.judge-number{display:inline-block;margin:5px 0 3px;color:var(--white);font:600 clamp(30px,4vw,43px)/1.15 var(--sans);letter-spacing:-.04em;text-decoration:none}.judge-note{font-size:13px;color:#d1dded}.judge-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.judge-steps span{border:1px solid #ffffff24;border-radius:999px;padding:5px 9px;color:#dce7f5;font:10px var(--mono)}.judge-call .notice{font-size:11px;color:#9eacc1;margin:8px 0 0}.pulse{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 #8ce1a8;animation:pulse 1.7s infinite}@keyframes pulse{70%{box-shadow:0 0 0 9px #8ce1a800}}
-    section{padding:110px 0}.section-kicker{font:11px var(--mono);letter-spacing:.16em;color:var(--cyan);text-transform:uppercase;margin:0 0 18px}.section-title{font-size:clamp(36px,5vw,64px);line-height:1.03;letter-spacing:-.05em;margin:0;max-width:800px}.section-lede{color:var(--muted);font-size:18px;max-width:650px;margin:20px 0 0}.context{padding-top:10px}.statline{display:grid;grid-template-columns:1fr 1fr;gap:34px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:32px 0}.stat{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center}.stat strong{font-size:clamp(44px,6vw,72px);letter-spacing:-.07em;color:var(--blue);line-height:.95}.stat:nth-child(2) strong{color:var(--orange)}.stat div{max-width:300px;color:#dbe4f2;font-size:14px}.source{font:10px var(--mono);color:#74839b;margin-top:22px}.source a{color:#aabbd0}.context-label{font:10px var(--mono);letter-spacing:.12em;color:var(--muted);text-transform:uppercase;margin-bottom:20px}
-    .paths{position:relative;padding:105px 0 118px;background:radial-gradient(ellipse at 50% 53%,#13213b 0%,#0c1426 38%,var(--bg) 73%)}.paths-head{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:54px}.route-switch{display:flex;gap:8px;border:1px solid var(--line);border-radius:999px;padding:5px;background:#080c18}.route-switch button{border:0;background:transparent;color:var(--muted);padding:11px 16px;border-radius:999px;cursor:pointer;font:11px var(--mono)}.route-switch button[aria-pressed="true"]{background:#1a2c45;color:var(--white)}.route-stage{position:relative;min-height:410px;border-top:1px solid #31405a;border-bottom:1px solid #31405a;display:grid;grid-template-columns:1fr 260px 1fr;align-items:center;overflow:hidden}.route-stage:before{content:"";position:absolute;left:10%;right:10%;top:50%;height:2px;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--orange));opacity:.8}.node-wrap{position:relative;z-index:1;text-align:center}.orb{width:116px;height:116px;border-radius:50%;display:grid;place-items:center;margin:0 auto 18px;background:#0c1729;border:1px solid #42b8ff88;color:var(--blue);font:700 22px var(--mono);box-shadow:0 0 35px #42b8ff2b;position:relative}.orb:after{content:"";position:absolute;inset:-12px;border:1px solid #42b8ff55;border-radius:50%;animation:ring 3s ease-in-out infinite}.orb.orange{color:var(--orange);border-color:#ff9b5588;box-shadow:0 0 35px #ff9b552b}.orb.orange:after{border-color:#ff9b5555;animation-delay:1s}.orb.core{width:168px;height:168px;color:var(--cyan);border-color:#2de2d199;font-size:18px;box-shadow:0 0 50px #2de2d142}.orb.core:after{inset:-18px;border-color:#2de2d155;animation-delay:.5s}@keyframes ring{0%,100%{transform:scale(.96);opacity:.4}50%{transform:scale(1.08);opacity:1}}.node-title{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase}.node-note{font-size:13px;color:var(--muted);margin:7px auto 0;max-width:240px}.route-copy{max-width:600px;margin:34px auto 0;text-align:center;color:#d3deee;font-size:17px}.soundwave{height:48px;display:flex;gap:5px;justify-content:center;align-items:center;margin-top:24px}.soundwave i{width:3px;border-radius:3px;background:var(--cyan);height:10px;animation:wave 1.05s ease-in-out infinite alternate}.soundwave i:nth-child(3n){background:var(--orange)}.soundwave i:nth-child(4n){animation-delay:-.6s}.soundwave i:nth-child(2n){animation-delay:-.3s}@keyframes wave{to{height:42px;opacity:.5}}
-    .demo{padding:110px 0}.demo-top{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:36px}.demo-links{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex-shrink:0}.demo-platforms{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.platform-link{min-height:44px;padding:10px 14px;border:1px solid #ffffff2b;background:#111a2b;color:var(--white);font-size:12px}.platform-link:hover{border-color:#2de2d1aa;box-shadow:0 0 20px #2de2d122}.platform-link svg{width:18px;height:18px;flex:none}.player{border:1px solid #35425a;background:#0b1020;overflow:hidden;box-shadow:0 30px 100px #0008}.player video{display:block;width:100%;aspect-ratio:16/9;background:#050812}.player-bottom{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:18px 22px;border-top:1px solid #ffffff16;color:var(--muted);font:11px var(--mono)}.player-bottom a{color:var(--cyan);text-decoration:none}.chapter-line{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px}.chapter-line span{font:10px var(--mono);color:#8f9db3;border-left:2px solid var(--blue);padding:2px 0 2px 10px}.proof{background:linear-gradient(135deg,#10213b 0%,#0b1222 55%,#20192a 100%);padding:90px 0}.proof-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:70px;align-items:center}.proof-number{font-size:clamp(94px,16vw,190px);font-weight:600;line-height:.78;letter-spacing:-.1em;color:var(--cyan)}.proof-number span{font:12px var(--mono);letter-spacing:.15em;display:block;margin:30px 0 0 12px;color:var(--muted)}.leg-list{display:grid;gap:0;margin-top:28px}.leg{display:grid;grid-template-columns:115px 1fr;gap:18px;padding:17px 0;border-top:1px solid #ffffff1b}.leg b{font:10px var(--mono);letter-spacing:.1em;color:var(--blue)}.leg:nth-child(2) b{color:var(--orange)}.leg span{font-size:14px;color:#d5deed}.proof small{display:block;color:#8896ac;font:10px var(--mono);margin-top:22px}
-    .next{display:grid;grid-template-columns:.8fr 1.2fr;gap:70px;align-items:start}.steps{border-top:1px solid var(--line)}.step{display:grid;grid-template-columns:60px 1fr;gap:18px;padding:22px 0;border-bottom:1px solid var(--line)}.step-index{font:12px var(--mono);color:var(--cyan)}.step h3{margin:0 0 5px;font-size:18px}.step p{margin:0;color:var(--muted);font-size:14px}.costline{margin-top:60px;display:flex;align-items:center;justify-content:space-between;gap:25px;padding:22px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}.costline strong{font-size:36px;color:var(--cyan);letter-spacing:-.05em}.costline p{margin:0;color:var(--muted);font-size:13px}.end{position:relative;overflow:hidden;padding:120px 0 100px;background:#0a1020}.end:before{content:"";position:absolute;inset:0;background:url('images/ph2ai_bridge_hero.png') center 46%/cover no-repeat;opacity:.27;mask-image:linear-gradient(90deg,transparent,black 32%,black)}.end-content{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:end;gap:35px}.end h2{font-size:clamp(44px,7vw,82px);letter-spacing:-.07em;line-height:.95;margin:0;max-width:700px}.end p{color:var(--muted);max-width:420px;margin:20px 0 0}.footer{padding:25px 0;border-top:1px solid #ffffff16;color:#718098;font:10px var(--mono)}.footer-in{display:flex;justify-content:space-between;gap:20px}.footer a{color:#a6b6cd;text-decoration:none}.reveal{opacity:0;transform:translateY(24px);transition:opacity .75s,transform .75s}.reveal.on{opacity:1;transform:none}
-    @media(max-width:760px){.wrap{width:min(100% - 32px,640px)}.nav-links a:not(.nav-cta){display:none}.hero{height:auto;min-height:730px;align-items:end;padding:0 0 70px}.hero:before{background-position:62% center;opacity:.86}.hero-copy{padding-top:115px}.hero p{font-size:17px}.hero-foot{margin-top:22px}.judge-call{margin-top:17px;padding:14px}.judge-number{font-size:32px}.judge-note{font-size:12px}.paths-head,.demo-top,.end-content{display:block}.demo-links{align-items:flex-start;margin-top:22px}.demo-platforms{justify-content:flex-start}.route-switch{margin-top:25px;width:max-content}.route-stage{grid-template-columns:1fr 90px 1fr;min-height:325px}.orb{width:76px;height:76px;font-size:16px}.orb.core{width:90px;height:90px;font-size:14px}.node-title{font-size:9px}.node-note{font-size:11px}.route-stage:before{left:4%;right:4%}.statline{grid-template-columns:1fr;gap:25px}.stat strong{font-size:56px}.proof-grid,.next{grid-template-columns:1fr;gap:38px}.proof-number{font-size:130px}.costline{align-items:start;flex-direction:column}.player-bottom{align-items:start;flex-direction:column}.section-lede{font-size:16px}section{padding:78px 0}.footer-in{flex-direction:column}.end:before{mask-image:linear-gradient(180deg,transparent,black 25%,black)}}
-    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
+    :root{--bg:#080c18;--bg2:#0e172a;--panel:#121d31;--white:#f5f8ff;--muted:#aebbd0;--blue:#42b8ff;--cyan:#2de2d1;--orange:#ff9b55;--green:#8ce1a8;--line:#25334a;--mono:'DM Mono',monospace;--sans:'Space Grotesk',Arial,sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--white);font-family:var(--sans);line-height:1.55}a{color:inherit}button{font:inherit}.wrap{width:min(1180px,calc(100% - 44px));margin:auto}
+    .nav{position:sticky;top:0;z-index:50;padding:20px 0;border-bottom:1px solid #ffffff12;background:rgba(8,12,24,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}.nav-in{display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-weight:700;letter-spacing:.02em}.brand-mark{width:34px;height:34px;border:1.5px solid var(--cyan);border-radius:50%;display:grid;place-items:center;color:var(--cyan);font:500 12px var(--mono);box-shadow:0 0 18px #2de2d155}.nav-links{display:flex;gap:22px;align-items:center;font:12px var(--mono);letter-spacing:.04em;color:var(--muted)}.nav-links a{text-decoration:none}.nav-links a:hover{color:var(--cyan)}.nav-cta{padding:10px 15px;border:1px solid #42b8ff88;border-radius:999px;color:var(--white)!important}
+    .hero{position:relative;min-height:760px;height:min(920px,100vh);display:flex;align-items:center;overflow:hidden;background:var(--bg)}.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#080c18 0%,#080c18ed 27%,#080c1870 53%,#080c1808 100%),url('images/ph2ai_bridge_hero.png') 58% center/cover no-repeat;transform:scale(1.015);animation:heroDrift 18s ease-in-out infinite alternate}.hero:after{content:"";position:absolute;inset:auto 0 0;height:180px;background:linear-gradient(0deg,var(--bg),transparent)}@keyframes heroDrift{to{transform:scale(1.055) translateX(-.5%)}}.hero-copy{position:relative;z-index:1;padding-top:28px;max-width:720px}.eyebrow{font:12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);display:flex;gap:12px;align-items:center}.eyebrow:before{content:"";width:30px;height:1px;background:var(--cyan)}h1{font-size:clamp(44px,6.4vw,78px);line-height:.99;letter-spacing:-.06em;margin:28px 0 20px;max-width:12ch}.hero p{font-size:18px;color:#d0d9e9;max-width:560px;line-height:1.55;margin:0}.actions{display:flex;flex-wrap:wrap;gap:13px;margin-top:28px}.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 20px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:600;transition:transform .2s,box-shadow .2s}.button:hover{transform:translateY(-2px)}.button-primary{background:var(--cyan);color:#041018;box-shadow:0 0 28px #2de2d14a}.button-ghost{border:1px solid #c7d4e65c;background:#0a1021aa;color:var(--white)}.hero-foot{display:flex;align-items:center;gap:13px;margin-top:26px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#b8c5d8}.judge-call{margin-top:22px;padding:17px 19px;border:1px solid #2de2d177;border-radius:16px;background:linear-gradient(115deg,#0d1a2ddd,#0d1a2d99);box-shadow:0 14px 55px #0005;max-width:680px}.judge-label{font:10px var(--mono);letter-spacing:.13em;color:var(--cyan);text-transform:uppercase}.judge-number{display:inline-block;margin:5px 0 3px;color:var(--white);font:600 clamp(30px,4vw,43px)/1.15 var(--sans);letter-spacing:-.04em;text-decoration:none}.judge-note{font-size:13px;color:#d1dded}.judge-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.judge-steps span{border:1px solid #ffffff24;border-radius:999px;padding:5px 9px;color:#dce7f5;font:10px var(--mono)}.judge-call .notice{font-size:11px;color:#9eacc1;margin:8px 0 0}.pulse{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 #8ce1a8;animation:pulse 1.7s infinite}@keyframes pulse{70%{box-shadow:0 0 0 9px #8ce1a800}}
+    section{padding:100px 0}.section-kicker{font:11px var(--mono);letter-spacing:.16em;color:var(--cyan);text-transform:uppercase;margin:0 0 18px}.section-title{font-size:clamp(34px,4.8vw,58px);line-height:1.03;letter-spacing:-.05em;margin:0;max-width:860px}.section-lede{color:var(--muted);font-size:18px;max-width:680px;margin:18px 0 0}
+    .surfaces{padding-top:40px}.surface-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:42px}.surface{border-top:1px solid var(--line);padding-top:22px}.surface h3{margin:0 0 10px;font-size:22px;letter-spacing:-.03em}.surface p{margin:0;color:var(--muted);font-size:15px;max-width:46ch}.surface .tag{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--blue);margin-bottom:12px}.surface:nth-child(2) .tag{color:var(--orange)}
+    .paths{position:relative;padding:100px 0 110px;background:radial-gradient(ellipse at 50% 53%,#13213b 0%,#0c1426 38%,var(--bg) 73%)}.paths-head{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:40px}.route-switch{display:flex;gap:8px;border:1px solid var(--line);border-radius:999px;padding:5px;background:#080c18;flex-wrap:wrap}.route-switch button{border:0;background:transparent;color:var(--muted);padding:11px 14px;border-radius:999px;cursor:pointer;font:11px var(--mono)}.route-switch button[aria-pressed="true"]{background:#1a2c45;color:var(--white)}.route-stage{position:relative;min-height:360px;border-top:1px solid #31405a;border-bottom:1px solid #31405a;display:grid;grid-template-columns:1fr 240px 1fr;align-items:center;overflow:hidden}.route-stage:before{content:"";position:absolute;left:10%;right:10%;top:50%;height:2px;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--orange));opacity:.8}.node-wrap{position:relative;z-index:1;text-align:center}.orb{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;background:#0c1729;border:1px solid #42b8ff88;color:var(--blue);font:700 18px var(--mono);box-shadow:0 0 35px #42b8ff2b;position:relative}.orb:after{content:"";position:absolute;inset:-12px;border:1px solid #42b8ff55;border-radius:50%;animation:ring 3s ease-in-out infinite}.orb.orange{color:var(--orange);border-color:#ff9b5588;box-shadow:0 0 35px #ff9b552b}.orb.orange:after{border-color:#ff9b5555}.orb.core{width:150px;height:150px;color:var(--cyan);border-color:#2de2d199;font-size:16px;box-shadow:0 0 50px #2de2d142}.orb.core:after{inset:-16px;border-color:#2de2d155}@keyframes ring{0%,100%{transform:scale(.96);opacity:.4}50%{transform:scale(1.08);opacity:1}}.node-title{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase}.node-note{font-size:13px;color:var(--muted);margin:7px auto 0;max-width:240px}.route-copy{max-width:640px;margin:30px auto 0;text-align:center;color:#d3deee;font-size:17px}.soundwave{height:44px;display:flex;gap:5px;justify-content:center;align-items:center;margin-top:20px}.soundwave i{width:3px;border-radius:3px;background:var(--cyan);height:10px;animation:wave 1.05s ease-in-out infinite alternate}.soundwave i:nth-child(3n){background:var(--orange)}.soundwave i:nth-child(2n){animation-delay:-.3s}@keyframes wave{to{height:40px;opacity:.5}}
+    .ivr{padding:100px 0}.ivr-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin-top:40px;border-top:1px solid var(--line)}.ivr-item{padding:22px 16px 22px 0;border-bottom:1px solid var(--line)}.ivr-item b{display:block;font:11px var(--mono);letter-spacing:.1em;color:var(--cyan);margin-bottom:10px}.ivr-item h3{margin:0 0 8px;font-size:18px;letter-spacing:-.02em}.ivr-item p{margin:0;color:var(--muted);font-size:13px;max-width:28ch}.ivr-item:nth-child(2) b{color:var(--orange)}.ivr-item:nth-child(3) b,.ivr-item:nth-child(4) b,.ivr-item:nth-child(5) b{color:var(--blue)}
+    .crm{background:linear-gradient(160deg,#0b1526 0%,#0c1220 50%,#141a2c 100%)}.leg-list{display:grid;gap:0;margin-top:34px;max-width:920px}.leg{display:grid;grid-template-columns:120px 1fr;gap:18px;padding:18px 0;border-top:1px solid #ffffff1b}.leg b{font:10px var(--mono);letter-spacing:.1em;color:var(--blue)}.leg:nth-child(2) b{color:var(--orange)}.leg:nth-child(3) b{color:var(--cyan)}.leg span{font-size:15px;color:#d5deed}.leg strong{color:var(--white);font-weight:600}
+    .chat-future{padding:100px 0}.future-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:start;margin-top:36px}.future-list{border-top:1px solid var(--line)}.future-item{padding:18px 0;border-bottom:1px solid var(--line)}.future-item h3{margin:0 0 6px;font-size:18px}.future-item p{margin:0;color:var(--muted);font-size:14px}.now{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--cyan);margin-bottom:8px}.later{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--orange);margin-bottom:8px}
+    .demo{padding:100px 0}.demo-top{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:36px}.demo-links{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex-shrink:0}.demo-platforms{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.platform-link{min-height:44px;padding:10px 14px;border:1px solid #ffffff2b;background:#111a2b;color:var(--white);font-size:12px;text-decoration:none}.platform-link:hover{border-color:#2de2d1aa}.platform-link svg{width:18px;height:18px;flex:none}.player{border:1px solid #35425a;background:#0b1020;overflow:hidden;box-shadow:0 30px 100px #0008}.player video{display:block;width:100%;aspect-ratio:16/9;background:#050812}.player-bottom{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:18px 22px;border-top:1px solid #ffffff16;color:var(--muted);font:11px var(--mono)}.player-bottom a{color:var(--cyan);text-decoration:none}
+    .proof{background:linear-gradient(135deg,#10213b 0%,#0b1222 55%,#20192a 100%);padding:90px 0}.proof-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:70px;align-items:center}.proof-number{font-size:clamp(94px,16vw,170px);font-weight:600;line-height:.78;letter-spacing:-.1em;color:var(--cyan)}.proof-number span{font:12px var(--mono);letter-spacing:.15em;display:block;margin:28px 0 0 12px;color:var(--muted)}.proof small{display:block;color:#8896ac;font:10px var(--mono);margin-top:22px}
+    .status-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:40px;border-top:1px solid #ffffff1b}.status-item{padding:18px 16px 0 0}.status-item b{display:block;font:10px var(--mono);letter-spacing:.1em;color:var(--green);margin-bottom:8px}.status-item p{margin:0;font-size:13px;color:#d5deed}
+    .end{position:relative;overflow:hidden;padding:120px 0 100px;background:#0a1020}.end:before{content:"";position:absolute;inset:0;background:url('images/ph2ai_bridge_hero.png') center 46%/cover no-repeat;opacity:.27;mask-image:linear-gradient(90deg,transparent,black 32%,black)}.end-content{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:end;gap:35px}.end h2{font-size:clamp(44px,7vw,78px);letter-spacing:-.07em;line-height:.95;margin:0;max-width:720px}.end p{color:var(--muted);max-width:420px;margin:20px 0 0}
+    .footer{padding:25px 0;border-top:1px solid #ffffff16;color:#718098;font:10px var(--mono)}.footer-in{display:flex;justify-content:space-between;gap:20px}.footer a{color:#a6b6cd;text-decoration:none}
+    .reveal{opacity:0;transform:translateY(24px);transition:opacity .75s,transform .75s}.reveal.on{opacity:1;transform:none}
+    @media(max-width:960px){.surface-grid,.future-grid,.proof-grid,.ivr-grid,.status-strip{grid-template-columns:1fr 1fr}.ivr-grid{grid-template-columns:1fr 1fr}}
+    @media(max-width:760px){.wrap{width:min(100% - 32px,640px)}.nav-links a:not(.nav-cta){display:none}.hero{height:auto;min-height:760px;align-items:end;padding:0 0 70px}.hero:before{background-position:62% center;opacity:.86}.hero-copy{padding-top:24px}.hero p{font-size:16px}.surface-grid,.future-grid,.proof-grid,.ivr-grid,.status-strip,.paths-head,.demo-top,.end-content{display:block}.demo-links{align-items:flex-start;margin-top:22px}.demo-platforms{justify-content:flex-start}.route-switch{margin-top:22px;width:max-content}.route-stage{grid-template-columns:1fr 90px 1fr;min-height:300px}.orb{width:72px;height:72px;font-size:14px}.orb.core{width:86px;height:86px;font-size:13px}.section-lede{font-size:16px}section{padding:78px 0}.footer-in{flex-direction:column}.leg{grid-template-columns:1fr}.ivr-item,.status-item{padding-right:0}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
   </style>
 </head>
 <body>
-  <nav class="nav"><div class="wrap nav-in"><a class="brand" href="#top"><span class="brand-mark">P2</span><span>Ph2AI</span></a><div class="nav-links"><a href="#flows">Two paths</a><a href="#demo">Demo</a><a href="#proof">Call proof</a><a class="nav-cta" href="submission.html">Submission dossier</a></div></div></nav>
+  <nav class="nav" id="site-nav"><div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark">P2</span><span>Ph2AI</span></a>
+    <div class="nav-links">
+      <a href="/">Home</a>
+      <a href="/#prototype">Prototype</a>
+      <a href="/#call">On the call</a>
+      <a href="/#crm">Siebel CRM</a>
+      <a href="/#chat">Chat surface</a>
+      <a href="/siebel-chat.html">Open chat</a>
+      <a class="nav-cta" href="tel:+917948504917">Call demo</a>
+    </div>
+  </div></nav>
+
   <main id="top">
-    <header class="hero"><div class="wrap hero-copy"><div class="eyebrow">Google Buildathon judges · live working prototype</div><h1>Try Ph2AI by phone.</h1><p>No app, website controls or screen UI are needed for the experience. The phone call is the interface: speak with an AI assistant or connect through a live language bridge.</p><div class="judge-call"><div class="judge-label">Call from any phone to test the prototype</div><a class="judge-number" href="tel:+917948504917">+91 79485 04917</a><div class="judge-note">Follow the spoken prompts. Accept the call, then choose your experience:</div><div class="judge-steps"><span>1 · VOICE ASSIST</span><span>2 · TRANSLATED CALL</span><span>3 · SIEBEL CRM SALES</span><span>4 · VODACOM CUSTOMER CARE</span></div><p class="notice">For Translate, have the recipient’s phone ready. This is a temporary demo number.</p></div><div class="actions"><a class="button button-primary" href="#demo">Watch the 3-minute demo <span aria-hidden="true">↗</span></a><a class="button button-ghost" href="Ph2AI_Buildathon_Redesigned.pdf">Read the pitch deck</a></div><div class="hero-foot"><span class="pulse"></span>Working prototype · English assistant · English–French call</div></div></header>
+    <header class="hero"><div class="wrap hero-copy">
+      <div class="eyebrow">Live working prototype · call + chat</div>
+      <h1>Ph2AI</h1>
+      <p>Phone AI assistance, live translation, and Oracle Siebel CRM — on the same assistant. Call to speak it. Chat to type it. Same enterprise actions.</p>
+      <div class="judge-call">
+        <div class="judge-label">Call from any phone</div>
+        <a class="judge-number" href="tel:+917948504917">+91 79485 04917</a>
+        <div class="judge-note">Accept the call, then choose:</div>
+        <div class="judge-steps">
+          <span>1 · VOICE ASSIST</span>
+          <span>2 · TRANSLATED CALL</span>
+          <span>3 · SIEBEL SALES</span>
+          <span>4 · SIEBEL CARE</span>
+          <span>5 · TELECOM CUSTOMER</span>
+        </div>
+        <p class="notice">Options 3–5 hit live Siebel. Chat mirror: <a href="siebel-chat.html" style="color:var(--cyan)">ph2ai.shreejientserv.in/siebel-chat</a></p>
+      </div>
+      <div class="actions">
+        <a class="button button-primary" href="tel:+917948504917">Call the prototype</a>
+        <a class="button button-ghost" href="siebel-chat.html">Open CRM chat</a>
+        <a class="button button-ghost" href="#prototype">See the full map</a>
+      </div>
+      <div class="hero-foot"><span class="pulse"></span>API health ok · Siebel chat bridge live · Exotel India line</div>
+    </div></header>
 
-    <section class="context"><div class="wrap reveal"><p class="context-label">The access context · figures are not Ph2AI TAM</p><div class="statline"><div class="stat"><strong>950M</strong><div>people in the 2022 mobile internet usage gap used only basic services.</div></div><div class="stat"><strong>600M</strong><div>of that group had a basic or feature phone.</div></div></div><p class="source">Source: <a href="https://www.gsma.com/somic/wp-content/uploads/2025/08/State_of_Mobile_Internet_Connectivity_2023.pdf" target="_blank" rel="noreferrer">GSMA, The State of Mobile Internet Connectivity 2023</a> · reports 2022 figures.</p></div></section>
+    <section class="surfaces" id="prototype"><div class="wrap reveal">
+      <p class="section-kicker">One prototype · two surfaces</p>
+      <h2 class="section-title">Calling is the product. Chat is the same brain on a screen.</h2>
+      <p class="section-lede">Ph2AI is not a brochure site with a fake bot. Both surfaces drive real assistance — and Options 3–5 write into a live Oracle Siebel classroom.</p>
+      <div class="surface-grid">
+        <article class="surface">
+          <div class="tag">Surface A · Calling</div>
+          <h3>AI on an ordinary phone call</h3>
+          <p>Voice assist for spoken questions, live English–French translation between two people, and Siebel employee/customer paths on digits 3, 4 and 5 — no app install.</p>
+        </article>
+        <article class="surface">
+          <div class="tag">Surface B · Chat</div>
+          <h3>AI assistance via chat</h3>
+          <p>Same Opt 3 / 4 / 5 roles in the browser today. Built to embed later inside Siebel for employees, or on a telecom operator website / mobile app for customers — with email or SMS ticket creation as a natural next channel.</p>
+        </article>
+      </div>
+    </div></section>
 
-    <section class="paths" id="flows"><div class="wrap"><div class="paths-head reveal"><div><p class="section-kicker">One number · two paths</p><h2 class="section-title">The call becomes the interface.</h2><p class="section-lede">The same starting point opens two different conversations.</p></div><div class="route-switch" role="group" aria-label="Choose a call flow"><button type="button" data-mode="assist" aria-pressed="true">Voice assist</button><button type="button" data-mode="translate" aria-pressed="false">Translate a call</button></div></div><div class="route-stage reveal" id="routeStage"><div class="node-wrap"><div class="orb">CALLER</div><div class="node-title">Ordinary call</div><div class="node-note">No app to install</div></div><div class="node-wrap"><div class="orb core" id="coreOrb">PH2AI</div><div class="node-title" id="coreTitle">Voice AI</div><div class="node-note" id="coreNote">Speak a question, hear an answer</div></div><div class="node-wrap"><div class="orb orange" id="endOrb">AI</div><div class="node-title" id="endTitle">Assistant</div><div class="node-note" id="endNote">Spoken response on the call</div></div></div><div class="soundwave" aria-hidden="true">''' + ''.join('<i></i>' for _ in range(34)) + '''</div><p class="route-copy" id="routeCopy" aria-live="polite">Voice Assist brings a spoken AI conversation into a regular phone call.</p></div></section>
+    <section class="paths" id="call"><div class="wrap">
+      <div class="paths-head reveal">
+        <div>
+          <p class="section-kicker">On the call</p>
+          <h2 class="section-title">Five live choices. One number.</h2>
+          <p class="section-lede">Switch the map to see how each IVR path behaves.</p>
+        </div>
+        <div class="route-switch" role="group" aria-label="Choose a call flow">
+          <button type="button" data-mode="assist" aria-pressed="true">1 Assist</button>
+          <button type="button" data-mode="translate" aria-pressed="false">2 Translate</button>
+          <button type="button" data-mode="sales" aria-pressed="false">3 Sales</button>
+          <button type="button" data-mode="care" aria-pressed="false">4 Care</button>
+          <button type="button" data-mode="customer" aria-pressed="false">5 Customer</button>
+        </div>
+      </div>
+      <div class="route-stage reveal" id="routeStage">
+        <div class="node-wrap"><div class="orb">CALLER</div><div class="node-title">Ordinary call</div><div class="node-note">Dial the demo line</div></div>
+        <div class="node-wrap"><div class="orb core" id="coreOrb">PH2AI</div><div class="node-title" id="coreTitle">Voice AI</div><div class="node-note" id="coreNote">Speak a question, hear an answer</div></div>
+        <div class="node-wrap"><div class="orb orange" id="endOrb">AI</div><div class="node-title" id="endTitle">Assistant</div><div class="node-note" id="endNote">Spoken response on the call</div></div>
+      </div>
+      <div class="soundwave" aria-hidden="true" id="soundwave"></div>
+      <p class="route-copy" id="routeCopy" aria-live="polite">Voice Assist brings a spoken AI conversation into a regular phone call.</p>
+    </div></section>
 
-    <section class="demo" id="demo"><div class="wrap"><div class="demo-top reveal"><div><p class="section-kicker">A real phone call, on screen</p><h2 class="section-title">Hear both sides of the bridge.</h2><p class="section-lede">The video includes the assistant greeting and short English/French excerpts from the translated call.</p></div><div class="demo-links"><a class="button button-primary" href="Ph2AI_Buildathon_Demo.mp4" download>Download video</a><div class="demo-platforms"><a class="button platform-link" href="https://youtu.be/EAKi_fl8heE" target="_blank" rel="noopener noreferrer" aria-label="Watch on YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="4" fill="#FF0033"/><path d="m10 9 6 3-6 3z" fill="#fff"/></svg>Watch on YouTube</a><a class="button platform-link" href="https://drive.google.com/file/d/1Aiv5fCDR3_vquJAHpG-cHdljs5Rf_Ff3/view?usp=sharing" target="_blank" rel="noopener noreferrer" aria-label="View on Google Drive"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#00832D" d="M8.2 2h5.1l8.1 14h-5.1z"/><path fill="#0066DA" d="M2.6 16h18.8l-2.6 4.5H5.2z"/><path fill="#FFBA00" d="M8.2 2 2.6 16l2.6 4.5L13.3 6.5z"/></svg>View on Google Drive</a></div></div></div><div class="player reveal"><video controls playsinline preload="metadata" poster="images/ph2ai_bridge_hero.png"><source src="Ph2AI_Buildathon_Demo.mp4" type="video/mp4">Your browser cannot play MP4 video. <a href="Ph2AI_Buildathon_Demo.mp4">Download it here.</a></video><div class="player-bottom"><span>PH2AI · LIVE VOICE ASSIST + ENGLISH–FRENCH TRANSLATION</span><a href="submission.html">Open the submission dossier</a></div></div><div class="chapter-line reveal"><span>00:00 CALL HOOK</span><span>VOICE ASSIST</span><span>ENGLISH ↔ FRANÇAIS</span><span>CALL RECORD</span><span>PILOT PLAN</span></div></div></section>
+    <section class="ivr"><div class="wrap reveal">
+      <p class="section-kicker">IVR map</p>
+      <h2 class="section-title">What each digit does today.</h2>
+      <div class="ivr-grid">
+        <div class="ivr-item"><b>OPTION 1</b><h3>Voice assist</h3><p>General spoken AI help on the call — questions, guidance, interruptions supported.</p></div>
+        <div class="ivr-item"><b>OPTION 2</b><h3>Translated call</h3><p>Two-leg bridge: English caller ↔ French recipient across Ph2AI.</p></div>
+        <div class="ivr-item"><b>OPTION 3</b><h3>Siebel sales</h3><p>Employee login as SalesRep Ronny. Operate Siebel by voice — accounts, contacts, updates you own.</p></div>
+        <div class="ivr-item"><b>OPTION 4</b><h3>Siebel care</h3><p>Employee login as Care Rep John. Care-owned data; sales-owned Alpha updates denied.</p></div>
+        <div class="ivr-item"><b>OPTION 5</b><h3>Telecom customer</h3><p>Customer of a telecom on Siebel. Ph2AI helps with issues and creates Service Requests in CRM.</p></div>
+      </div>
+    </div></section>
 
-    <section class="proof" id="proof"><div class="wrap proof-grid"><div class="reveal"><p class="section-kicker">The translated-call test</p><div class="proof-number">181<span>MINUTES CONNECTED</span></div></div><div class="reveal"><h2 class="section-title">Both legs. One conversation.</h2><div class="leg-list"><div class="leg"><b>CALLER LEG</b><span>English speech, carried into the call bridge.</span></div><div class="leg"><b>RECIPIENT LEG</b><span>French speech, returned across the bridge.</span></div></div><small>Latest relevant Exotel record: both legs completed, 181 minutes connected. The founder confirms the English–French call worked.</small></div></div></section>
+    <section class="crm" id="crm"><div class="wrap">
+      <div class="reveal">
+        <p class="section-kicker">Enterprise CRM · Oracle Siebel</p>
+        <h2 class="section-title">Ph2AI is integrated with a live Siebel classroom.</h2>
+        <p class="section-lede">Options 3 and 4 act as employee logins. Option 5 acts as a telecom customer. The assistant uses Siebel REST for real create / update / query — on the call and in chat.</p>
+      </div>
+      <div class="leg-list reveal">
+        <div class="leg"><b>3 · EMPLOYEE</b><span><strong>SalesRep Ronny (TRAINEE10)</strong> — West sales. Show accounts, pull contacts and SRs, create contacts, update sales-owned descriptions. Spoken on the phone; typed in CRM chat.</span></div>
+        <div class="leg"><b>4 · EMPLOYEE</b><span><strong>Care Rep John (TRAINEE11)</strong> — Customer Care. Care visibility (e.g. Coral Coast). Can log care work; cannot update Ronny’s sales Alpha account — position security, not a mock.</span></div>
+        <div class="leg"><b>5 · CUSTOMER</b><span><strong>Vodacomm customer / Naimish (TRAINEE12)</strong> — Telecom self-service. Billing or outage help with <strong>Service Request create in Siebel</strong>, plus asset modify requests against the demo account.</span></div>
+      </div>
+      <div class="actions reveal" style="margin-top:34px">
+        <a class="button button-primary" href="siebel-chat.html">Try the same roles in chat</a>
+        <a class="button button-ghost" href="tel:+917948504917">Call · press 3, 4 or 5</a>
+      </div>
+      <div class="status-strip reveal">
+        <div class="status-item"><b>WORKING</b><p>Voice Options 1–5 on Exotel</p></div>
+        <div class="status-item"><b>WORKING</b><p>Siebel chat Opt 3 / 4 / 5</p></div>
+        <div class="status-item"><b>WORKING</b><p>Employee query / create / update</p></div>
+        <div class="status-item"><b>WORKING</b><p>Customer SR + asset modify</p></div>
+      </div>
+    </div></section>
 
-    <section><div class="wrap next"><div class="reveal"><p class="section-kicker">Next from a working call</p><h2 class="section-title">Build the evidence into the pilot.</h2><p class="section-lede">Start with repeat calls and a few consenting users. Expand after the experience is understood.</p></div><div class="steps reveal"><div class="step"><span class="step-index">01</span><div><h3>Repeat both flows</h3><p>Voice assistant and translated call, with different callers and recipients.</p></div></div><div class="step"><span class="step-index">02</span><div><h3>Ask what each person understood</h3><p>Check comprehension, turn-taking, call quality and consent.</p></div></div><div class="step"><span class="step-index">03</span><div><h3>Measure the whole call cost</h3><p>Combine phone charges, model use and cloud service costs.</p></div></div><div class="costline"><div><strong>₹3.68</strong><p>per connected minute · prototype baseline<br>₹578.67 total ÷ 157.1 connected minutes · 20 Nov 2026</p></div><p>₹522.35 Google Cloud actual cost before credits + ₹56.32 Exotel API price. This early build uses extra compute for low latency. Next: optimize compute, use deterministic services where feasible, scale, and explore lower-cost 1800 access. Government campaigns/services and SME business calls can be sponsor-funded; users may pay for on-demand AI assistance. This is an initial proof point, not a target price.</p></div></div></div></section>
+    <section class="chat-future" id="chat"><div class="wrap">
+      <div class="reveal">
+        <p class="section-kicker">Chat surface · now and next</p>
+        <h2 class="section-title">Browser chat today. Embeddable assistant tomorrow.</h2>
+        <p class="section-lede">The Siebel chat on this site is the same capability path employees and customers would meet inside a CRM screen, operator app, or operator website.</p>
+      </div>
+      <div class="future-grid">
+        <div class="future-list reveal">
+          <div class="future-item">
+            <div class="now">Now · live</div>
+            <h3>Ph2AI CRM chat</h3>
+            <p>Opt 3 / 4 / 5 personas, Trainee Lab coach, live Siebel REST on <a href="siebel-chat.html" style="color:var(--cyan)">/siebel-chat</a>. Classroom UI also remains on siebeltraining.</p>
+          </div>
+          <div class="future-item">
+            <div class="later">Next · embed</div>
+            <h3>Inside Siebel for employees</h3>
+            <p>Same assistant panel inside Call Center / Open UI so Ronny- or John-style users stay in CRM while Ph2AI executes tools.</p>
+          </div>
+          <div class="future-item">
+            <div class="later">Next · operator channels</div>
+            <h3>Telecom website &amp; mobile app</h3>
+            <p>Customer-facing chat for Option 5 style self-service — status, guidance, and SR create without waiting on hold.</p>
+          </div>
+          <div class="future-item">
+            <div class="later">Later · async</div>
+            <h3>Email &amp; SMS into Siebel</h3>
+            <p>Same intake patterns can open Service Requests automatically from inbound email or SMS — voice and chat already prove the CRM write path.</p>
+          </div>
+        </div>
+        <div class="reveal">
+          <p class="section-kicker">Why this matters</p>
+          <h2 class="section-title" style="font-size:clamp(28px,3.5vw,42px)">One assistant brain. Many doors.</h2>
+          <p class="section-lede">Call for people without apps. Chat for people already on a screen. CRM for people already at work. Channels change; the Siebel operations stay consistent.</p>
+          <div class="actions" style="margin-top:28px">
+            <a class="button button-primary" href="siebel-chat.html">Open chat now</a>
+            <a class="button button-ghost" href="#demo">Watch the call demo</a>
+          </div>
+        </div>
+      </div>
+    </div></section>
 
-    <section class="end"><div class="wrap end-content"><div><p class="section-kicker">Ph2AI · Startup Buildathon India 2026</p><h2>Voice in.<br>Meaning across.</h2><p>Phone AI and live translation, through the call people already make.</p></div><div class="actions"><a class="button button-ghost" href="Ph2AI_Buildathon_Redesigned.pptx">Download PPTX</a><a class="button button-primary" href="submission.html">Explore the submission</a></div></div></section>
+    <section class="demo" id="demo"><div class="wrap">
+      <div class="demo-top reveal">
+        <div>
+          <p class="section-kicker">Call recording</p>
+          <h2 class="section-title">Hear voice assist and translation.</h2>
+          <p class="section-lede">The video shows the assistant greeting and short English/French excerpts from the translated call. Siebel Options 3–5 are on the live number and in chat.</p>
+        </div>
+        <div class="demo-links">
+          <a class="button button-primary" href="Ph2AI_Buildathon_Demo.mp4" download>Download video</a>
+          <div class="demo-platforms">
+            <a class="button platform-link" href="https://youtu.be/EAKi_fl8heE" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+            <a class="button platform-link" href="https://drive.google.com/file/d/1Aiv5fCDR3_vquJAHpG-cHdljs5Rf_Ff3/view?usp=sharing" target="_blank" rel="noopener noreferrer">Google Drive</a>
+          </div>
+        </div>
+      </div>
+      <div class="player reveal">
+        <video controls playsinline preload="metadata" poster="images/ph2ai_bridge_hero.png">
+          <source src="Ph2AI_Buildathon_Demo.mp4" type="video/mp4">
+          Your browser cannot play MP4. <a href="Ph2AI_Buildathon_Demo.mp4">Download it</a>.
+        </video>
+        <div class="player-bottom">
+          <span>PH2AI · VOICE ASSIST + ENGLISH–FRENCH TRANSLATION</span>
+          <a href="submission.html">Submission dossier</a>
+        </div>
+      </div>
+    </div></section>
+
+    <section class="proof" id="proof"><div class="wrap proof-grid">
+      <div class="reveal">
+        <p class="section-kicker">Translated-call evidence</p>
+        <div class="proof-number">181<span>MINUTES CONNECTED</span></div>
+      </div>
+      <div class="reveal">
+        <h2 class="section-title">Both legs. One conversation.</h2>
+        <div class="leg-list" style="margin-top:22px">
+          <div class="leg"><b>CALLER LEG</b><span>English speech into the bridge.</span></div>
+          <div class="leg"><b>RECIPIENT LEG</b><span>French speech returned across the bridge.</span></div>
+        </div>
+        <small>Exotel record: both legs completed. Prototype baseline ≈ ₹3.68 / connected minute (20 Nov 2026 sample). Siebel Options 3–5 are additional live paths on the same line.</small>
+      </div>
+    </div></section>
+
+    <section class="end"><div class="wrap end-content">
+      <div>
+        <p class="section-kicker">Ph2AI · Startup Buildathon India 2026</p>
+        <h2>Voice in.<br>CRM in reach.<br>Chat when needed.</h2>
+        <p>Ordinary phones for assist and translation. Employee and customer Siebel paths on the call. Browser chat ready to embed in CRM, apps, and later email or SMS.</p>
+      </div>
+      <div class="actions">
+        <a class="button button-ghost" href="tel:+917948504917">Call +91 79485 04917</a>
+        <a class="button button-primary" href="siebel-chat.html">Open CRM chat</a>
+      </div>
+    </div></section>
   </main>
-  <footer class="footer"><div class="wrap footer-in"><span>© 2026 Ph2AI · Naimish Kathrani</span><span>Potential reach context: <a href="https://ramp.msme.gov.in/ramp/about-us/about-ramp" target="_blank" rel="noreferrer">MSME RAMP reports 6.45 crore registrations</a> as of 11 Jun 2025.</span></div></footer>
+
+  <footer class="footer"><div class="wrap footer-in">
+    <span>© 2026 Ph2AI · Naimish Kathrani</span>
+    <span>Classroom CRM chat also on <a href="https://siebeltraining.shreejientserv.in/siebel_ai_chat.html">siebeltraining</a> · portal <a href="https://ph2ai.shreejientserv.in">ph2ai.shreejientserv.in</a></span>
+  </div></footer>
+
   <script>
-    const modes={assist:{core:'Voice AI',coreNote:'Speak a question, hear an answer',end:'AI',endTitle:'Assistant',endNote:'Spoken response on the call',copy:'Voice Assist brings a spoken AI conversation into a regular phone call.',color:'blue'},translate:{core:'Bridge',coreNote:'Two call legs · separate directions',end:'FR',endTitle:'Recipient',endNote:'The other person speaks French',copy:'Translated Call connects two people, then carries each voice across the language bridge.',color:'orange'}};
-    document.querySelectorAll('[data-mode]').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('[data-mode]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));const m=modes[b.dataset.mode];document.getElementById('coreTitle').textContent=m.core;document.getElementById('coreNote').textContent=m.coreNote;document.getElementById('endOrb').textContent=m.end;document.getElementById('endTitle').textContent=m.endTitle;document.getElementById('endNote').textContent=m.endNote;document.getElementById('routeCopy').textContent=m.copy;document.getElementById('endOrb').style.color=m.color==='orange'?'var(--orange)':'var(--blue)';}));
-    const io=new IntersectionObserver(entries=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}}),{threshold:.12});document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+    const wave = document.getElementById('soundwave');
+    for (let i = 0; i < 34; i++) wave.appendChild(document.createElement('i'));
+
+    const modes = {
+      assist: {
+        core: 'Voice AI', coreNote: 'Speak a question, hear an answer',
+        end: 'AI', endTitle: 'Assistant', endNote: 'Spoken response on the call',
+        copy: 'Option 1 — Voice Assist: a spoken AI conversation on a regular phone call.',
+        color: 'blue'
+      },
+      translate: {
+        core: 'Bridge', coreNote: 'Two call legs · separate directions',
+        end: 'FR', endTitle: 'Recipient', endNote: 'The other person speaks French',
+        copy: 'Option 2 — Translated Call: English and French across a live language bridge.',
+        color: 'orange'
+      },
+      sales: {
+        core: 'Ph2AI', coreNote: 'Employee tools into Siebel',
+        end: 'CRM', endTitle: 'SalesRep Ronny', endNote: 'Accounts · contacts · updates',
+        copy: 'Option 3 — Siebel sales employee: operate CRM by voice as SalesRep Ronny (TRAINEE10).',
+        color: 'blue'
+      },
+      care: {
+        core: 'Ph2AI', coreNote: 'Care position into Siebel',
+        end: 'CRM', endTitle: 'Care Rep John', endNote: 'Care data · sales denial demo',
+        copy: 'Option 4 — Siebel care employee: Care Rep John (TRAINEE11) with real position visibility.',
+        color: 'orange'
+      },
+      customer: {
+        core: 'Ph2AI', coreNote: 'Customer self-service',
+        end: 'SR', endTitle: 'Telecom customer', endNote: 'Create SR in Siebel',
+        copy: 'Option 5 — Telecom customer: Ph2AI helps with issues and creates Service Requests in Siebel.',
+        color: 'blue'
+      }
+    };
+
+    document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      const m = modes[b.dataset.mode];
+      document.getElementById('coreTitle').textContent = m.core;
+      document.getElementById('coreNote').textContent = m.coreNote;
+      document.getElementById('endOrb').textContent = m.end;
+      document.getElementById('endTitle').textContent = m.endTitle;
+      document.getElementById('endNote').textContent = m.endNote;
+      document.getElementById('routeCopy').textContent = m.copy;
+      document.getElementById('endOrb').style.color = m.color === 'orange' ? 'var(--orange)' : 'var(--blue)';
+    }));
+
+    const io = new IntersectionObserver(entries => entries.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); }
+    }), { threshold: .12 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
   </script>
 </body>
 </html>

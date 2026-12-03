@@ -1,960 +1,307 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <title>Ph2AI | Real-Time Voice AI & Live Translated Calls for 500M+ Feature Phones</title>
-  <meta name="description" content="Ph2AI brings Google Gemini AI intelligence to 500M+ feature phones across India over standard cellular voice calls. Live working MVP built for Google DeepMind x Google Cloud Startup Buildathon.">
-
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080c18">
+  <meta name="description" content="Ph2AI is a live prototype: phone AI assistance, live translation calls, and Oracle Siebel CRM over voice and chat.">
+  <title>Ph2AI — Call and chat into the enterprise</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
-    :root {
-      --bg: #ffffff;
-      --bg-surface: #f8f9fa;
-      --bg-card: #ffffff;
-      --bg-card-hover: #f1f3f4;
-      --border: #dadce0;
-      --border-light: #e8eaed;
-      --text: #202124;
-      --text-secondary: #5f6368;
-      --text-muted: #80868b;
-      --google-blue: #1a73e8;
-      --google-blue-hover: #1557b0;
-      --google-blue-light: #e8f0fe;
-      --google-red: #ea4335;
-      --google-red-light: #fce8e6;
-      --google-yellow: #f9ab00;
-      --google-yellow-light: #fef7e0;
-      --google-green: #34a853;
-      --google-green-hover: #2d9249;
-      --google-green-light: #e6f4ea;
-      --font-main: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      --font-mono: 'Space Grotesk', monospace;
-      --shadow-sm: 0 1px 2px 0 rgba(60,64,67,0.3), 0 1px 3px 1px rgba(60,64,67,0.15);
-      --shadow-md: 0 4px 6px -1px rgba(60,64,67,0.2), 0 2px 4px -1px rgba(60,64,67,0.1);
-      --shadow-lg: 0 10px 24px -4px rgba(60,64,67,0.15), 0 6px 12px -2px rgba(60,64,67,0.1);
-      --radius-sm: 8px;
-      --radius-md: 12px;
-      --radius-lg: 20px;
-      --radius-full: 9999px;
-    }
-
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
-    body {
-      background-color: var(--bg);
-      color: var(--text);
-      font-family: var(--font-main);
-      line-height: 1.6;
-      -webkit-font-smoothing: antialiased;
-    }
-
-    /* Google Buildathon Top Ribbon */
-    .buildathon-ribbon {
-      background: linear-gradient(90deg, #1a73e8 0%, #4285f4 40%, #34a853 75%, #fbbc04 90%, #ea4335 100%);
-      color: #ffffff;
-      padding: 8px 16px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      letter-spacing: 0.3px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      text-align: center;
-    }
-    .buildathon-ribbon a {
-      color: #ffffff;
-      text-decoration: underline;
-      font-weight: 700;
-      margin-left: 6px;
-    }
-
-    /* Header & Navigation */
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 100;
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--border);
-      box-shadow: 0 2px 4px rgba(0,0,0,0.03);
-    }
-    .nav-container {
-      max-width: 1240px;
-      margin: 0 auto;
-      padding: 12px 24px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .logo-area {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: var(--text);
-    }
-    .logo-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--google-blue), #174ea6);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      font-size: 1.25rem;
-      box-shadow: 0 2px 6px rgba(26,115,232,0.3);
-    }
-    .logo-text {
-      font-size: 1.35rem;
-      font-weight: 800;
-      letter-spacing: -0.5px;
-      color: var(--text);
-    }
-    .logo-badge {
-      font-size: 0.7rem;
-      font-weight: 700;
-      background: var(--google-blue-light);
-      color: var(--google-blue);
-      padding: 3px 8px;
-      border-radius: var(--radius-full);
-      border: 1px solid rgba(26,115,232,0.2);
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 20px;
-      list-style: none;
-    }
-    .nav-links a {
-      color: var(--text-secondary);
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.92rem;
-      transition: color 0.2s ease;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .nav-links a:hover, .nav-links a.active {
-      color: var(--google-blue);
-    }
-    .nav-links .deck-badge-link {
-      background: var(--google-blue);
-      color: #ffffff !important;
-      padding: 6px 14px;
-      border-radius: var(--radius-full);
-      font-weight: 700;
-      transition: background 0.2s ease, transform 0.15s ease;
-      box-shadow: 0 2px 4px rgba(26,115,232,0.25);
-    }
-    .nav-links .deck-badge-link:hover {
-      background: var(--google-blue-hover);
-      transform: translateY(-1px);
-    }
-
-    /* Global Container */
-    .container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 48px 24px;
-    }
-
-    /* Section Headers */
-    .section-header {
-      text-align: center;
-      max-width: 820px;
-      margin: 0 auto 44px;
-    }
-    .badge-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 14px;
-      border-radius: var(--radius-full);
-      font-size: 0.8rem;
-      font-weight: 700;
-      letter-spacing: 0.5px;
-      text-transform: uppercase;
-      margin-bottom: 12px;
-    }
-    .badge-blue { background: var(--google-blue-light); color: var(--google-blue); border: 1px solid rgba(26,115,232,0.2); }
-    .badge-green { background: var(--google-green-light); color: var(--google-green); border: 1px solid rgba(52,168,83,0.2); }
-    .badge-red { background: var(--google-red-light); color: var(--google-red); border: 1px solid rgba(234,67,53,0.2); }
-    .badge-yellow { background: var(--google-yellow-light); color: var(--google-yellow); border: 1px solid rgba(249,171,0,0.3); }
-
-    .section-title {
-      font-size: 2.2rem;
-      font-weight: 800;
-      color: var(--text);
-      letter-spacing: -0.5px;
-      margin-bottom: 12px;
-    }
-    .section-subtitle {
-      font-size: 1.05rem;
-      color: var(--text-secondary);
-      line-height: 1.6;
-    }
-
-    /* Buttons */
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 12px 24px;
-      border-radius: var(--radius-md);
-      font-weight: 700;
-      font-size: 0.95rem;
-      text-decoration: none;
-      cursor: pointer;
-      transition: all 0.2s ease;
-      border: 1px solid transparent;
-    }
-    .btn-primary {
-      background: var(--google-blue);
-      color: #ffffff;
-      box-shadow: 0 2px 6px rgba(26,115,232,0.3);
-    }
-    .btn-primary:hover {
-      background: var(--google-blue-hover);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(26,115,232,0.35);
-    }
-    .btn-success {
-      background: var(--google-green);
-      color: #ffffff;
-      box-shadow: 0 2px 6px rgba(52,168,83,0.3);
-    }
-    .btn-success:hover {
-      background: var(--google-green-hover);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(52,168,83,0.35);
-    }
-    .btn-outline {
-      background: #ffffff;
-      color: var(--text);
-      border: 1px solid var(--border);
-    }
-    .btn-outline:hover {
-      background: var(--bg-surface);
-      border-color: var(--text-muted);
-      transform: translateY(-2px);
-    }
-
-    /* Cards */
-    .card {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 28px;
-      box-shadow: var(--shadow-sm);
-      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-    }
-    .card:hover {
-      box-shadow: var(--shadow-md);
-      border-color: #c2c7d0;
-    }
-
-    /* Audio Player Styling */
-    .audio-card {
-      background: #ffffff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
-      padding: 20px;
-      box-shadow: var(--shadow-sm);
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .audio-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 12px;
-    }
-    .audio-title-area {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }
-    .audio-icon-box {
-      width: 44px;
-      height: 44px;
-      border-radius: 10px;
-      background: var(--google-blue-light);
-      color: var(--google-blue);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.25rem;
-      flex-shrink: 0;
-    }
-    .audio-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-      color: var(--text);
-    }
-    .audio-desc {
-      font-size: 0.88rem;
-      color: var(--text-secondary);
-      margin-top: 2px;
-    }
-    .audio-meta {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.78rem;
-      font-weight: 600;
-      color: var(--text-muted);
-    }
-    audio {
-      width: 100%;
-      height: 40px;
-      border-radius: 20px;
-      outline: none;
-    }
-
-    /* Footer */
-    footer {
-      background: #ffffff;
-      border-top: 1px solid var(--border);
-      padding: 48px 24px 32px;
-      color: var(--text-secondary);
-      font-size: 0.9rem;
-    }
-    .footer-grid {
-      max-width: 1200px;
-      margin: 0 auto;
-      display: grid;
-      grid-template-columns: 2fr 1fr 1fr 1.5fr;
-      gap: 40px;
-      margin-bottom: 40px;
-    }
-    .footer-col h4 {
-      color: var(--text);
-      font-size: 1rem;
-      font-weight: 700;
-      margin-bottom: 16px;
-    }
-    .footer-col ul {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .footer-col a {
-      color: var(--text-secondary);
-      text-decoration: none;
-      transition: color 0.2s ease;
-    }
-    .footer-col a:hover {
-      color: var(--google-blue);
-    }
-    .footer-bottom {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding-top: 24px;
-      border-top: 1px solid var(--border-light);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 0.85rem;
-      color: var(--text-muted);
-    }
-
-    /* Responsive */
-    @media (max-width: 900px) {
-      .footer-grid { grid-template-columns: 1fr; gap: 28px; }
-      .nav-links { display: none; }
-      .section-title { font-size: 1.8rem; }
-    }
+    :root{--bg:#080c18;--bg2:#0e172a;--panel:#121d31;--white:#f5f8ff;--muted:#aebbd0;--blue:#42b8ff;--cyan:#2de2d1;--orange:#ff9b55;--green:#8ce1a8;--line:#25334a;--mono:'DM Mono',monospace;--sans:'Space Grotesk',Arial,sans-serif}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--white);font-family:var(--sans);line-height:1.55}a{color:inherit}button{font:inherit}.wrap{width:min(1180px,calc(100% - 44px));margin:auto}
+    .nav{position:sticky;top:0;z-index:50;padding:20px 0;border-bottom:1px solid #ffffff12;background:rgba(8,12,24,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}.nav-in{display:flex;align-items:center;justify-content:space-between}.brand{display:flex;align-items:center;gap:11px;text-decoration:none;font-weight:700;letter-spacing:.02em}.brand-mark{width:34px;height:34px;border:1.5px solid var(--cyan);border-radius:50%;display:grid;place-items:center;color:var(--cyan);font:500 12px var(--mono);box-shadow:0 0 18px #2de2d155}.nav-links{display:flex;gap:22px;align-items:center;font:12px var(--mono);letter-spacing:.04em;color:var(--muted)}.nav-links a{text-decoration:none}.nav-links a:hover{color:var(--cyan)}.nav-cta{padding:10px 15px;border:1px solid #42b8ff88;border-radius:999px;color:var(--white)!important}
+    .hero{position:relative;min-height:760px;height:min(920px,100vh);display:flex;align-items:center;overflow:hidden;background:var(--bg)}.hero:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#080c18 0%,#080c18ed 27%,#080c1870 53%,#080c1808 100%),url('images/ph2ai_bridge_hero.png') 58% center/cover no-repeat;transform:scale(1.015);animation:heroDrift 18s ease-in-out infinite alternate}.hero:after{content:"";position:absolute;inset:auto 0 0;height:180px;background:linear-gradient(0deg,var(--bg),transparent)}@keyframes heroDrift{to{transform:scale(1.055) translateX(-.5%)}}.hero-copy{position:relative;z-index:1;padding-top:28px;max-width:720px}.eyebrow{font:12px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--cyan);display:flex;gap:12px;align-items:center}.eyebrow:before{content:"";width:30px;height:1px;background:var(--cyan)}h1{font-size:clamp(44px,6.4vw,78px);line-height:.99;letter-spacing:-.06em;margin:28px 0 20px;max-width:12ch}.hero p{font-size:18px;color:#d0d9e9;max-width:560px;line-height:1.55;margin:0}.actions{display:flex;flex-wrap:wrap;gap:13px;margin-top:28px}.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:13px 20px;border-radius:999px;text-decoration:none;font-size:14px;font-weight:600;transition:transform .2s,box-shadow .2s}.button:hover{transform:translateY(-2px)}.button-primary{background:var(--cyan);color:#041018;box-shadow:0 0 28px #2de2d14a}.button-ghost{border:1px solid #c7d4e65c;background:#0a1021aa;color:var(--white)}.hero-foot{display:flex;align-items:center;gap:13px;margin-top:26px;font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:#b8c5d8}.judge-call{margin-top:22px;padding:17px 19px;border:1px solid #2de2d177;border-radius:16px;background:linear-gradient(115deg,#0d1a2ddd,#0d1a2d99);box-shadow:0 14px 55px #0005;max-width:680px}.judge-label{font:10px var(--mono);letter-spacing:.13em;color:var(--cyan);text-transform:uppercase}.judge-number{display:inline-block;margin:5px 0 3px;color:var(--white);font:600 clamp(30px,4vw,43px)/1.15 var(--sans);letter-spacing:-.04em;text-decoration:none}.judge-note{font-size:13px;color:#d1dded}.judge-steps{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.judge-steps span{border:1px solid #ffffff24;border-radius:999px;padding:5px 9px;color:#dce7f5;font:10px var(--mono)}.judge-call .notice{font-size:11px;color:#9eacc1;margin:8px 0 0}.pulse{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 0 #8ce1a8;animation:pulse 1.7s infinite}@keyframes pulse{70%{box-shadow:0 0 0 9px #8ce1a800}}
+    section{padding:100px 0}.section-kicker{font:11px var(--mono);letter-spacing:.16em;color:var(--cyan);text-transform:uppercase;margin:0 0 18px}.section-title{font-size:clamp(34px,4.8vw,58px);line-height:1.03;letter-spacing:-.05em;margin:0;max-width:860px}.section-lede{color:var(--muted);font-size:18px;max-width:680px;margin:18px 0 0}
+    .surfaces{padding-top:40px}.surface-grid{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:42px}.surface{border-top:1px solid var(--line);padding-top:22px}.surface h3{margin:0 0 10px;font-size:22px;letter-spacing:-.03em}.surface p{margin:0;color:var(--muted);font-size:15px;max-width:46ch}.surface .tag{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--blue);margin-bottom:12px}.surface:nth-child(2) .tag{color:var(--orange)}
+    .paths{position:relative;padding:100px 0 110px;background:radial-gradient(ellipse at 50% 53%,#13213b 0%,#0c1426 38%,var(--bg) 73%)}.paths-head{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:40px}.route-switch{display:flex;gap:8px;border:1px solid var(--line);border-radius:999px;padding:5px;background:#080c18;flex-wrap:wrap}.route-switch button{border:0;background:transparent;color:var(--muted);padding:11px 14px;border-radius:999px;cursor:pointer;font:11px var(--mono)}.route-switch button[aria-pressed="true"]{background:#1a2c45;color:var(--white)}.route-stage{position:relative;min-height:360px;border-top:1px solid #31405a;border-bottom:1px solid #31405a;display:grid;grid-template-columns:1fr 240px 1fr;align-items:center;overflow:hidden}.route-stage:before{content:"";position:absolute;left:10%;right:10%;top:50%;height:2px;background:linear-gradient(90deg,var(--blue),var(--cyan),var(--orange));opacity:.8}.node-wrap{position:relative;z-index:1;text-align:center}.orb{width:104px;height:104px;border-radius:50%;display:grid;place-items:center;margin:0 auto 16px;background:#0c1729;border:1px solid #42b8ff88;color:var(--blue);font:700 18px var(--mono);box-shadow:0 0 35px #42b8ff2b;position:relative}.orb:after{content:"";position:absolute;inset:-12px;border:1px solid #42b8ff55;border-radius:50%;animation:ring 3s ease-in-out infinite}.orb.orange{color:var(--orange);border-color:#ff9b5588;box-shadow:0 0 35px #ff9b552b}.orb.orange:after{border-color:#ff9b5555}.orb.core{width:150px;height:150px;color:var(--cyan);border-color:#2de2d199;font-size:16px;box-shadow:0 0 50px #2de2d142}.orb.core:after{inset:-16px;border-color:#2de2d155}@keyframes ring{0%,100%{transform:scale(.96);opacity:.4}50%{transform:scale(1.08);opacity:1}}.node-title{font:12px var(--mono);letter-spacing:.1em;text-transform:uppercase}.node-note{font-size:13px;color:var(--muted);margin:7px auto 0;max-width:240px}.route-copy{max-width:640px;margin:30px auto 0;text-align:center;color:#d3deee;font-size:17px}.soundwave{height:44px;display:flex;gap:5px;justify-content:center;align-items:center;margin-top:20px}.soundwave i{width:3px;border-radius:3px;background:var(--cyan);height:10px;animation:wave 1.05s ease-in-out infinite alternate}.soundwave i:nth-child(3n){background:var(--orange)}.soundwave i:nth-child(2n){animation-delay:-.3s}@keyframes wave{to{height:40px;opacity:.5}}
+    .ivr{padding:100px 0}.ivr-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:0;margin-top:40px;border-top:1px solid var(--line)}.ivr-item{padding:22px 16px 22px 0;border-bottom:1px solid var(--line)}.ivr-item b{display:block;font:11px var(--mono);letter-spacing:.1em;color:var(--cyan);margin-bottom:10px}.ivr-item h3{margin:0 0 8px;font-size:18px;letter-spacing:-.02em}.ivr-item p{margin:0;color:var(--muted);font-size:13px;max-width:28ch}.ivr-item:nth-child(2) b{color:var(--orange)}.ivr-item:nth-child(3) b,.ivr-item:nth-child(4) b,.ivr-item:nth-child(5) b{color:var(--blue)}
+    .crm{background:linear-gradient(160deg,#0b1526 0%,#0c1220 50%,#141a2c 100%)}.leg-list{display:grid;gap:0;margin-top:34px;max-width:920px}.leg{display:grid;grid-template-columns:120px 1fr;gap:18px;padding:18px 0;border-top:1px solid #ffffff1b}.leg b{font:10px var(--mono);letter-spacing:.1em;color:var(--blue)}.leg:nth-child(2) b{color:var(--orange)}.leg:nth-child(3) b{color:var(--cyan)}.leg span{font-size:15px;color:#d5deed}.leg strong{color:var(--white);font-weight:600}
+    .chat-future{padding:100px 0}.future-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:start;margin-top:36px}.future-list{border-top:1px solid var(--line)}.future-item{padding:18px 0;border-bottom:1px solid var(--line)}.future-item h3{margin:0 0 6px;font-size:18px}.future-item p{margin:0;color:var(--muted);font-size:14px}.now{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--cyan);margin-bottom:8px}.later{font:10px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--orange);margin-bottom:8px}
+    .demo{padding:100px 0}.demo-top{display:flex;justify-content:space-between;align-items:end;gap:30px;margin-bottom:36px}.demo-links{display:flex;flex-direction:column;align-items:flex-end;gap:10px;flex-shrink:0}.demo-platforms{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}.platform-link{min-height:44px;padding:10px 14px;border:1px solid #ffffff2b;background:#111a2b;color:var(--white);font-size:12px;text-decoration:none}.platform-link:hover{border-color:#2de2d1aa}.platform-link svg{width:18px;height:18px;flex:none}.player{border:1px solid #35425a;background:#0b1020;overflow:hidden;box-shadow:0 30px 100px #0008}.player video{display:block;width:100%;aspect-ratio:16/9;background:#050812}.player-bottom{display:flex;justify-content:space-between;align-items:center;gap:18px;padding:18px 22px;border-top:1px solid #ffffff16;color:var(--muted);font:11px var(--mono)}.player-bottom a{color:var(--cyan);text-decoration:none}
+    .proof{background:linear-gradient(135deg,#10213b 0%,#0b1222 55%,#20192a 100%);padding:90px 0}.proof-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:70px;align-items:center}.proof-number{font-size:clamp(94px,16vw,170px);font-weight:600;line-height:.78;letter-spacing:-.1em;color:var(--cyan)}.proof-number span{font:12px var(--mono);letter-spacing:.15em;display:block;margin:28px 0 0 12px;color:var(--muted)}.proof small{display:block;color:#8896ac;font:10px var(--mono);margin-top:22px}
+    .status-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:40px;border-top:1px solid #ffffff1b}.status-item{padding:18px 16px 0 0}.status-item b{display:block;font:10px var(--mono);letter-spacing:.1em;color:var(--green);margin-bottom:8px}.status-item p{margin:0;font-size:13px;color:#d5deed}
+    .end{position:relative;overflow:hidden;padding:120px 0 100px;background:#0a1020}.end:before{content:"";position:absolute;inset:0;background:url('images/ph2ai_bridge_hero.png') center 46%/cover no-repeat;opacity:.27;mask-image:linear-gradient(90deg,transparent,black 32%,black)}.end-content{position:relative;z-index:1;display:flex;justify-content:space-between;align-items:end;gap:35px}.end h2{font-size:clamp(44px,7vw,78px);letter-spacing:-.07em;line-height:.95;margin:0;max-width:720px}.end p{color:var(--muted);max-width:420px;margin:20px 0 0}
+    .footer{padding:25px 0;border-top:1px solid #ffffff16;color:#718098;font:10px var(--mono)}.footer-in{display:flex;justify-content:space-between;gap:20px}.footer a{color:#a6b6cd;text-decoration:none}
+    .reveal{opacity:0;transform:translateY(24px);transition:opacity .75s,transform .75s}.reveal.on{opacity:1;transform:none}
+    @media(max-width:960px){.surface-grid,.future-grid,.proof-grid,.ivr-grid,.status-strip{grid-template-columns:1fr 1fr}.ivr-grid{grid-template-columns:1fr 1fr}}
+    @media(max-width:760px){.wrap{width:min(100% - 32px,640px)}.nav-links a:not(.nav-cta){display:none}.hero{height:auto;min-height:760px;align-items:end;padding:0 0 70px}.hero:before{background-position:62% center;opacity:.86}.hero-copy{padding-top:24px}.hero p{font-size:16px}.surface-grid,.future-grid,.proof-grid,.ivr-grid,.status-strip,.paths-head,.demo-top,.end-content{display:block}.demo-links{align-items:flex-start;margin-top:22px}.demo-platforms{justify-content:flex-start}.route-switch{margin-top:22px;width:max-content}.route-stage{grid-template-columns:1fr 90px 1fr;min-height:300px}.orb{width:72px;height:72px;font-size:14px}.orb.core{width:86px;height:86px;font-size:13px}.section-lede{font-size:16px}section{padding:78px 0}.footer-in{flex-direction:column}.leg{grid-template-columns:1fr}.ivr-item,.status-item{padding-right:0}}
+    @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.reveal{opacity:1;transform:none}}
   </style>
-
 </head>
 <body>
+  <nav class="nav" id="site-nav"><div class="wrap nav-in">
+    <a class="brand" href="/"><span class="brand-mark">P2</span><span>Ph2AI</span></a>
+    <div class="nav-links">
+      <a href="/">Home</a>
+      <a href="/#prototype">Prototype</a>
+      <a href="/#call">On the call</a>
+      <a href="/#crm">Siebel CRM</a>
+      <a href="/#chat">Chat surface</a>
+      <a href="/siebel-chat.html">Open chat</a>
+      <a class="nav-cta" href="tel:+917948504917">Call demo</a>
+    </div>
+  </div></nav>
 
-  <!-- Google Buildathon Header Ribbon -->
-  <div class="buildathon-ribbon">
-    <span><i class="fab fa-google"></i> Google DeepMind &times; Google Cloud Startup Buildathon India 2026</span>
-    <span>&bull;</span>
-    <span>Track: Next Billion Users & AI Inclusion</span>
-    <span>&bull;</span>
-    <a href="submission.html"><i class="fas fa-file-alt"></i> View Official Submission Deck &rarr;</a>
-  </div>
+  <main id="top">
+    <header class="hero"><div class="wrap hero-copy">
+      <div class="eyebrow">Live working prototype · call + chat</div>
+      <h1>Ph2AI</h1>
+      <p>Phone AI assistance, live translation, and Oracle Siebel CRM — on the same assistant. Call to speak it. Chat to type it. Same enterprise actions.</p>
+      <div class="judge-call">
+        <div class="judge-label">Call from any phone</div>
+        <a class="judge-number" href="tel:+917948504917">+91 79485 04917</a>
+        <div class="judge-note">Accept the call, then choose:</div>
+        <div class="judge-steps">
+          <span>1 · VOICE ASSIST</span>
+          <span>2 · TRANSLATED CALL</span>
+          <span>3 · SIEBEL SALES</span>
+          <span>4 · SIEBEL CARE</span>
+          <span>5 · TELECOM CUSTOMER</span>
+        </div>
+        <p class="notice">Options 3–5 hit live Siebel. Chat mirror: <a href="siebel-chat.html" style="color:var(--cyan)">ph2ai.shreejientserv.in/siebel-chat</a></p>
+      </div>
+      <div class="actions">
+        <a class="button button-primary" href="tel:+917948504917">Call the prototype</a>
+        <a class="button button-ghost" href="siebel-chat.html">Open CRM chat</a>
+        <a class="button button-ghost" href="#prototype">See the full map</a>
+      </div>
+      <div class="hero-foot"><span class="pulse"></span>API health ok · Siebel chat bridge live · Exotel India line</div>
+    </div></header>
 
-  <!-- Header & Navigation -->
-  <header>
-    <div class="nav-container">
-      <a href="index.html" class="logo-area">
-        <div class="logo-icon"><i class="fas fa-phone-alt"></i></div>
+    <section class="surfaces" id="prototype"><div class="wrap reveal">
+      <p class="section-kicker">One prototype · two surfaces</p>
+      <h2 class="section-title">Calling is the product. Chat is the same brain on a screen.</h2>
+      <p class="section-lede">Ph2AI is not a brochure site with a fake bot. Both surfaces drive real assistance — and Options 3–5 write into a live Oracle Siebel classroom.</p>
+      <div class="surface-grid">
+        <article class="surface">
+          <div class="tag">Surface A · Calling</div>
+          <h3>AI on an ordinary phone call</h3>
+          <p>Voice assist for spoken questions, live English–French translation between two people, and Siebel employee/customer paths on digits 3, 4 and 5 — no app install.</p>
+        </article>
+        <article class="surface">
+          <div class="tag">Surface B · Chat</div>
+          <h3>AI assistance via chat</h3>
+          <p>Same Opt 3 / 4 / 5 roles in the browser today. Built to embed later inside Siebel for employees, or on a telecom operator website / mobile app for customers — with email or SMS ticket creation as a natural next channel.</p>
+        </article>
+      </div>
+    </div></section>
+
+    <section class="paths" id="call"><div class="wrap">
+      <div class="paths-head reveal">
         <div>
-          <div class="logo-text">Ph2AI</div>
+          <p class="section-kicker">On the call</p>
+          <h2 class="section-title">Five live choices. One number.</h2>
+          <p class="section-lede">Switch the map to see how each IVR path behaves.</p>
         </div>
-        <span class="logo-badge">Live MVP</span>
-      </a>
-      <ul class="nav-links">
-        <li><a href="#features"><i class="fas fa-sparkles"></i> Capabilities</a></li>
-        <li><a href="#demo-video"><i class="fas fa-play-circle"></i> Project Demo Video</a></li>
-        <li><a href="#test-guide"><i class="fas fa-mobile-alt"></i> Live Dialing Guide</a></li>
-        <li><a href="#architecture"><i class="fas fa-project-diagram"></i> Architecture</a></li>
-        <li><a href="#tech-stack"><i class="fas fa-microchip"></i> Google AI Stack</a></li>
-        <li><a href="submission.html" class="deck-badge-link"><i class="fas fa-presentation"></i> Buildathon Deck</a></li>
-      </ul>
-      <a href="tel:+917948504917" class="btn btn-primary" style="padding: 8px 16px; font-size: 0.88rem;">
-        <i class="fas fa-phone-volume"></i> +91 7948504917
-      </a>
-    </div>
-  </header>
-
-  <!-- Hero Section -->
-  <section class="container" style="padding-top: 40px; padding-bottom: 30px;">
-    <div style="display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 40px; align-items: center;">
-      <div>
-        <div class="badge-pill badge-blue">
-          <i class="fas fa-award"></i> Built by Naimish Kathrani &bull; Solo Founder &bull; Google Buildathon
-        </div>
-        <h1 style="font-size: 2.75rem; font-weight: 800; line-height: 1.18; letter-spacing: -1px; margin-bottom: 20px; color: var(--text);">
-          Bringing Google Gemini AI to <span style="color: var(--google-blue);">500 Million Feature Phones</span> Over Regular Voice Calls.
-        </h1>
-        <p style="font-size: 1.15rem; color: var(--text-secondary); line-height: 1.6; margin-bottom: 28px;">
-          <strong>Zero Smartphones. Zero Apps. Zero Internet.</strong> Ph2AI fills the digital AI divide by delivering real-time Google Gemini conversational intelligence and <strong>live bidirectional translated phone calls</strong> directly through standard cellular voice networks.
-        </p>
-
-        <!-- Attribution Box -->
-        <div style="background: var(--google-blue-light); border-left: 4px solid var(--google-blue); border-radius: 0 var(--radius-md) var(--radius-md) 0; padding: 14px 18px; margin-bottom: 28px;">
-          <p style="font-size: 0.92rem; color: #174ea6; font-weight: 600;">
-            <i class="fas fa-quote-left" style="opacity: 0.6; margin-right: 6px;"></i>
-            Built with a good cause of bridging the AI divide for rural communities, MSMEs, and unlocking the Next Billion Users globally for Google.
-          </p>
-        </div>
-
-        <div style="display: flex; gap: 14px; flex-wrap: wrap;">
-          <a href="tel:+917948504917" class="btn btn-primary" style="font-size: 1.05rem; padding: 14px 28px;">
-            <i class="fas fa-phone-alt"></i> Call Live Exophone: +91 7948504917
-          </a>
-          <a href="submission.html" class="btn btn-outline" style="font-size: 1.05rem; padding: 14px 24px;">
-            <i class="fas fa-file-powerpoint" style="color: #ea4335;"></i> View Submission Deck
-          </a>
-          <a href="pitch-deck.pdf" target="_blank" class="btn btn-outline" style="font-size: 0.95rem; padding: 14px 20px;">
-            <i class="fas fa-download"></i> PDF (450 KB)
-          </a>
+        <div class="route-switch" role="group" aria-label="Choose a call flow">
+          <button type="button" data-mode="assist" aria-pressed="true">1 Assist</button>
+          <button type="button" data-mode="translate" aria-pressed="false">2 Translate</button>
+          <button type="button" data-mode="sales" aria-pressed="false">3 Sales</button>
+          <button type="button" data-mode="care" aria-pressed="false">4 Care</button>
+          <button type="button" data-mode="customer" aria-pressed="false">5 Customer</button>
         </div>
       </div>
+      <div class="route-stage reveal" id="routeStage">
+        <div class="node-wrap"><div class="orb">CALLER</div><div class="node-title">Ordinary call</div><div class="node-note">Dial the demo line</div></div>
+        <div class="node-wrap"><div class="orb core" id="coreOrb">PH2AI</div><div class="node-title" id="coreTitle">Voice AI</div><div class="node-note" id="coreNote">Speak a question, hear an answer</div></div>
+        <div class="node-wrap"><div class="orb orange" id="endOrb">AI</div><div class="node-title" id="endTitle">Assistant</div><div class="node-note" id="endNote">Spoken response on the call</div></div>
+      </div>
+      <div class="soundwave" aria-hidden="true" id="soundwave"></div>
+      <p class="route-copy" id="routeCopy" aria-live="polite">Voice Assist brings a spoken AI conversation into a regular phone call.</p>
+    </div></section>
 
-      <!-- Live Dial Card -->
-      <div>
-        <div class="card" style="border: 2px solid var(--google-blue); box-shadow: 0 12px 30px rgba(26,115,232,0.15); background: linear-gradient(180deg, #ffffff 0%, #f8faff 100%);">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-            <span class="badge-pill badge-green" style="margin: 0;"><i class="fas fa-circle" style="font-size: 0.6rem;"></i> Live & Dialable 24/7</span>
-            <span style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); font-family: var(--font-mono);">CLOUD RUN &bull; US-CENTRAL1</span>
+    <section class="ivr"><div class="wrap reveal">
+      <p class="section-kicker">IVR map</p>
+      <h2 class="section-title">What each digit does today.</h2>
+      <div class="ivr-grid">
+        <div class="ivr-item"><b>OPTION 1</b><h3>Voice assist</h3><p>General spoken AI help on the call — questions, guidance, interruptions supported.</p></div>
+        <div class="ivr-item"><b>OPTION 2</b><h3>Translated call</h3><p>Two-leg bridge: English caller ↔ French recipient across Ph2AI.</p></div>
+        <div class="ivr-item"><b>OPTION 3</b><h3>Siebel sales</h3><p>Employee login as SalesRep Ronny. Operate Siebel by voice — accounts, contacts, updates you own.</p></div>
+        <div class="ivr-item"><b>OPTION 4</b><h3>Siebel care</h3><p>Employee login as Care Rep John. Care-owned data; sales-owned Alpha updates denied.</p></div>
+        <div class="ivr-item"><b>OPTION 5</b><h3>Telecom customer</h3><p>Customer of a telecom on Siebel. Ph2AI helps with issues and creates Service Requests in CRM.</p></div>
+      </div>
+    </div></section>
+
+    <section class="crm" id="crm"><div class="wrap">
+      <div class="reveal">
+        <p class="section-kicker">Enterprise CRM · Oracle Siebel</p>
+        <h2 class="section-title">Ph2AI is integrated with a live Siebel classroom.</h2>
+        <p class="section-lede">Options 3 and 4 act as employee logins. Option 5 acts as a telecom customer. The assistant uses Siebel REST for real create / update / query — on the call and in chat.</p>
+      </div>
+      <div class="leg-list reveal">
+        <div class="leg"><b>3 · EMPLOYEE</b><span><strong>SalesRep Ronny (TRAINEE10)</strong> — West sales. Show accounts, pull contacts and SRs, create contacts, update sales-owned descriptions. Spoken on the phone; typed in CRM chat.</span></div>
+        <div class="leg"><b>4 · EMPLOYEE</b><span><strong>Care Rep John (TRAINEE11)</strong> — Customer Care. Care visibility (e.g. Coral Coast). Can log care work; cannot update Ronny’s sales Alpha account — position security, not a mock.</span></div>
+        <div class="leg"><b>5 · CUSTOMER</b><span><strong>Vodacomm customer / Naimish (TRAINEE12)</strong> — Telecom self-service. Billing or outage help with <strong>Service Request create in Siebel</strong>, plus asset modify requests against the demo account.</span></div>
+      </div>
+      <div class="actions reveal" style="margin-top:34px">
+        <a class="button button-primary" href="siebel-chat.html">Try the same roles in chat</a>
+        <a class="button button-ghost" href="tel:+917948504917">Call · press 3, 4 or 5</a>
+      </div>
+      <div class="status-strip reveal">
+        <div class="status-item"><b>WORKING</b><p>Voice Options 1–5 on Exotel</p></div>
+        <div class="status-item"><b>WORKING</b><p>Siebel chat Opt 3 / 4 / 5</p></div>
+        <div class="status-item"><b>WORKING</b><p>Employee query / create / update</p></div>
+        <div class="status-item"><b>WORKING</b><p>Customer SR + asset modify</p></div>
+      </div>
+    </div></section>
+
+    <section class="chat-future" id="chat"><div class="wrap">
+      <div class="reveal">
+        <p class="section-kicker">Chat surface · now and next</p>
+        <h2 class="section-title">Browser chat today. Embeddable assistant tomorrow.</h2>
+        <p class="section-lede">The Siebel chat on this site is the same capability path employees and customers would meet inside a CRM screen, operator app, or operator website.</p>
+      </div>
+      <div class="future-grid">
+        <div class="future-list reveal">
+          <div class="future-item">
+            <div class="now">Now · live</div>
+            <h3>Ph2AI CRM chat</h3>
+            <p>Opt 3 / 4 / 5 personas, Trainee Lab coach, live Siebel REST on <a href="siebel-chat.html" style="color:var(--cyan)">/siebel-chat</a>. Classroom UI also remains on siebeltraining.</p>
           </div>
-
-          <div style="text-align: center; padding: 16px 0 20px;">
-            <div style="font-size: 0.85rem; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px;">Official Judge Testing Number</div>
-            <a href="tel:+917948504917" style="font-size: 2.1rem; font-weight: 800; color: var(--google-blue); font-family: var(--font-mono); text-decoration: none; display: block; letter-spacing: 0.5px;">
-              +91 7948504917
-            </a>
-            <div style="font-size: 0.85rem; color: var(--google-green); font-weight: 600; margin-top: 4px;">
-              <i class="fas fa-check-circle"></i> Inbound Exophone Line Active
-            </div>
+          <div class="future-item">
+            <div class="later">Next · embed</div>
+            <h3>Inside Siebel for employees</h3>
+            <p>Same assistant panel inside Call Center / Open UI so Ronny- or John-style users stay in CRM while Ph2AI executes tools.</p>
           </div>
-
-          <div style="background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; margin-bottom: 16px; font-size: 0.88rem;">
-            <div style="font-weight: 700; color: var(--text); margin-bottom: 8px;"><i class="fas fa-bolt" style="color: var(--google-yellow);"></i> What You Can Test Live:</div>
-            <ul style="list-style: none; display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary);">
-              <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 6px;"></i> <strong>Speak in Any Language:</strong> Hindi, Gujarati, English, Marathi, etc.</li>
-              <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 6px;"></i> <strong>Ask:</strong> Mandi prices, farming, weather, schemes, or who built Ph2AI!</li>
-              <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 6px;"></i> <strong>Live Translated Call:</strong> Say <em>"Call my son"</em> or give any 10-digit number.</li>
-            </ul>
+          <div class="future-item">
+            <div class="later">Next · operator channels</div>
+            <h3>Telecom website &amp; mobile app</h3>
+            <p>Customer-facing chat for Option 5 style self-service — status, guidance, and SR create without waiting on hold.</p>
           </div>
-
-          <a href="tel:+917948504917" class="btn btn-success" style="width: 100%; font-size: 1.05rem;">
-            <i class="fas fa-phone-volume"></i> Click to Call from Mobile
-          </a>
+          <div class="future-item">
+            <div class="later">Later · async</div>
+            <h3>Email &amp; SMS into Siebel</h3>
+            <p>Same intake patterns can open Service Requests automatically from inbound email or SMS — voice and chat already prove the CRM write path.</p>
+          </div>
+        </div>
+        <div class="reveal">
+          <p class="section-kicker">Why this matters</p>
+          <h2 class="section-title" style="font-size:clamp(28px,3.5vw,42px)">One assistant brain. Many doors.</h2>
+          <p class="section-lede">Call for people without apps. Chat for people already on a screen. CRM for people already at work. Channels change; the Siebel operations stay consistent.</p>
+          <div class="actions" style="margin-top:28px">
+            <a class="button button-primary" href="siebel-chat.html">Open chat now</a>
+            <a class="button button-ghost" href="#demo">Watch the call demo</a>
+          </div>
         </div>
       </div>
-    </div>
-  </section>
+    </div></section>
 
-  <!-- Ph2AI Project Demo Video Section -->
-  <section class="container" id="demo-video" style="background: var(--bg-surface); border-radius: var(--radius-lg); margin-top: 20px; border: 1px solid var(--border); padding: 40px 32px;">
-    <div class="section-header">
-      <div class="badge-pill badge-red"><i class="fas fa-video"></i> Official Hackathon Submission Video</div>
-      <h2 class="section-title">Ph2AI Project Demo Video & Operational Walkthrough</h2>
-      <p class="section-subtitle">
-        A 3-minute video presentation and live system demonstration of Ph2AI: breaking the digital divide by bringing Google Gemini Live voice intelligence and real-time live-translated telephone bridges to 1 billion feature phone users over standard cellular voice networks.
-      </p>
-    </div>
-
-    <!-- Video Showcase Card -->
-    <div style="background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-md);">
-      
-      <!-- Video Player Frame -->
-      <div style="position: relative; width: 100%; padding-top: 56.25%; background: linear-gradient(135deg, #202124 0%, #174ea6 100%);">
-        <div style="position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #ffffff; text-align: center; padding: 24px;">
-          <!-- Video Overlay Graphic -->
-          <div style="width: 84px; height: 84px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); backdrop-filter: blur(8px); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; border: 2px solid rgba(255, 255, 255, 0.4); box-shadow: 0 4px 20px rgba(0,0,0,0.3);">
-            <i class="fas fa-play" style="font-size: 2rem; color: #ffffff; margin-left: 6px;"></i>
-          </div>
-          <h3 style="font-size: 1.6rem; font-weight: 800; margin-bottom: 8px; color: #ffffff; letter-spacing: -0.5px;">Ph2AI: Live Project Demonstration & Telephony Bridge</h3>
-          <p style="font-size: 0.95rem; color: rgba(255, 255, 255, 0.85); max-width: 640px; margin-bottom: 20px;">
-            Watch the 3-minute video walkthrough covering operational architecture, real-time Gemini Live telephony assistant, and the dual-leg live translation bridge connecting Indian mobile phones.
-          </p>
-          <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;">
-            <a href="https://drive.google.com" target="_blank" class="btn btn-primary" style="background: #ffffff; color: var(--google-blue); font-weight: 700; border: none;">
-              <i class="fab fa-google-drive"></i> Watch on Google Drive (3:00)
-            </a>
-            <a href="https://youtube.com" target="_blank" class="btn btn-outline" style="border-color: rgba(255,255,255,0.7); color: #ffffff;">
-              <i class="fab fa-youtube" style="color: #ea4335;"></i> Watch on YouTube
-            </a>
-            <a href="tel:+917948504917" class="btn btn-success" style="padding: 10px 20px;">
-              <i class="fas fa-phone-alt"></i> Test Live System Now
-            </a>
-          </div>
-        </div>
-        <!-- Time Badge -->
-        <div style="position: absolute; bottom: 16px; right: 16px; background: rgba(0,0,0,0.75); color: #ffffff; padding: 4px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.5px;">
-          <i class="fas fa-clock"></i> 03:00 HD
-        </div>
-      </div>
-
-      <!-- Video Chapters & Narrative Timeline -->
-      <div style="padding: 28px 32px; background: #ffffff; border-top: 1px solid var(--border);">
-        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--text); margin-bottom: 16px; display: flex; align-items: center; gap: 10px;">
-          <i class="fas fa-list-ol" style="color: var(--google-blue);"></i> 3-Minute Video Timeline & Operational Guide
-        </h4>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px;">
-          
-          <div style="background: var(--bg-surface); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-              <span style="font-weight: 800; font-size: 0.85rem; color: var(--google-blue);"><i class="fas fa-play-circle"></i> 00:00 - 00:45</span>
-              <span class="badge-pill badge-blue" style="font-size: 0.68rem; padding: 2px 8px; margin: 0;">Problem & Vision</span>
-            </div>
-            <div style="font-size: 0.95rem; font-weight: 700; color: var(--text); margin-bottom: 4px;">The 1B Feature Phone AI Divide</div>
-            <p style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-              Why 350M+ Indians and 1B+ global citizens without smartphones or data plans are locked out of AI, and how Ph2AI solves it over basic 2G voice calls.
-            </p>
-          </div>
-
-          <div style="background: var(--bg-surface); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-              <span style="font-weight: 800; font-size: 0.85rem; color: var(--google-green);"><i class="fas fa-play-circle"></i> 00:45 - 01:45</span>
-              <span class="badge-pill badge-green" style="font-size: 0.68rem; padding: 2px 8px; margin: 0;">Architecture</span>
-            </div>
-            <div style="font-size: 0.95rem; font-weight: 700; color: var(--text); margin-bottom: 4px;">Carrier Telephony & Cloud Run Relay</div>
-            <p style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-              Real GSM cellular voice connected via Exotel WebSockets to Google Cloud Run and Gemini Live with sub-800ms spoken turnaround.
-            </p>
-          </div>
-
-          <div style="background: var(--bg-surface); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-              <span style="font-weight: 800; font-size: 0.85rem; color: var(--google-red);"><i class="fas fa-play-circle"></i> 01:45 - 02:30</span>
-              <span class="badge-pill badge-red" style="font-size: 0.68rem; padding: 2px 8px; margin: 0;">Live Bridge Demo</span>
-            </div>
-            <div style="font-size: 0.95rem; font-weight: 700; color: var(--text); margin-bottom: 4px;">Dual-Leg Live Translation Bridge</div>
-            <p style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-              Live phone call connecting an English speaker and a Gujarati/French counterpart with zero raw-voice bleed, floor-lock, and mutual consent.
-            </p>
-          </div>
-
-          <div style="background: var(--bg-surface); padding: 16px; border-radius: var(--radius-md); border: 1px solid var(--border-light);">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-              <span style="font-weight: 800; font-size: 0.85rem; color: #b06000;"><i class="fas fa-play-circle"></i> 02:30 - 03:00</span>
-              <span class="badge-pill badge-yellow" style="font-size: 0.68rem; padding: 2px 8px; margin: 0;">Market & Future</span>
-            </div>
-            <div style="font-size: 0.95rem; font-weight: 700; color: var(--text); margin-bottom: 4px;">Commercial Scale & Future Roadmap</div>
-            <p style="font-size: 0.84rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-              Empowering 63M+ Indian MSMEs, rural commerce, offline SMS intelligence gateway, and multi-party conference translation.
-            </p>
-          </div>
-
-        </div>
-
-        <!-- Current Features vs Next in Line Highlights -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px;">
-          
-          <div style="border-left: 4px solid var(--google-blue); padding-left: 16px;">
-            <div style="font-size: 0.95rem; font-weight: 800; color: var(--google-blue); margin-bottom: 8px;">
-              <i class="fas fa-check-circle"></i> Current Production Features (Operational Today)
-            </div>
-            <ul style="list-style: none; font-size: 0.86rem; color: var(--text-secondary); line-height: 1.6; padding: 0; margin: 0;">
-              <li>&bull; <strong>Zero-Internet Gemini Live Assistant:</strong> Sub-800ms spoken turnaround in English, Hindi, and Gujarati.</li>
-              <li>&bull; <strong>Dual-Leg Isolated Translation Bridge:</strong> Outbound dialing with acoustic isolation and zero audio bleed.</li>
-              <li>&bull; <strong>Natural Voice or Keypad Input:</strong> Speaks recipient details naturally or inputs via DTMF without forced menus.</li>
-              <li>&bull; <strong>Deterministic IVR Consent & Dual Recording:</strong> Full compliance with telecom recording regulations.</li>
-            </ul>
-          </div>
-
-          <div style="border-left: 4px solid var(--google-green); padding-left: 16px;">
-            <div style="font-size: 0.95rem; font-weight: 800; color: var(--google-green); margin-bottom: 8px;">
-              <i class="fas fa-rocket"></i> Next In Line (Roadmap & Expansion)
-            </div>
-            <ul style="list-style: none; font-size: 0.86rem; color: var(--text-secondary); line-height: 1.6; padding: 0; margin: 0;">
-              <li>&bull; <strong>Offline Two-Way SMS Query Gateway:</strong> Conversational AI fallback when cellular voice signal is congested.</li>
-              <li>&bull; <strong>Multi-Party Conference Live Translation:</strong> Multi-lingual bridges for cooperative farm mandi auctions.</li>
-              <li>&bull; <strong>Smartphone Companion App & Cloud CRM:</strong> Synchronized call logs, audio playback, and order generation.</li>
-              <li>&bull; <strong>All 22 Scheduled Indian Languages:</strong> Automated dialect adaptation across India's linguistic landscape.</li>
-            </ul>
-          </div>
-
-        </div>
-
-      </div>
-
-    </div>
-
-    <!-- Judge Action Banner -->
-    <div style="margin-top: 24px; padding: 16px 24px; background: #ffffff; border: 1px solid var(--border); border-radius: var(--radius-md); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px;">
-      <div style="font-size: 0.9rem; color: var(--text-secondary);">
-        <strong style="color: var(--text);"><i class="fas fa-info-circle" style="color: var(--google-blue);"></i> Notice for Hackathon Judges:</strong>
-        The complete platform is live and verified. You can dial <strong style="color: var(--text);">+91 7948504917</strong> right now from any mobile phone to test both features live.
-      </div>
-      <div style="display: flex; gap: 10px;">
-        <a href="submission.html" class="btn btn-primary" style="padding: 8px 18px; font-size: 0.85rem;">
-          <i class="fas fa-presentation"></i> View 15-Slide Submission Deck
-        </a>
-        <a href="tel:+917948504917" class="btn btn-success" style="padding: 8px 18px; font-size: 0.85rem;">
-          <i class="fas fa-phone-alt"></i> Call +91 7948504917
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- Core Operational Features -->
-  <section class="container" id="features">
-    <div class="section-header">
-      <div class="badge-pill badge-blue"><i class="fas fa-check-double"></i> Two Production Capabilities</div>
-      <h2 class="section-title">What Ph2AI Does Today</h2>
-      <p class="section-subtitle">
-        Ph2AI is not a prototype mockup. Both capabilities below are currently deployed and live on Google Cloud Run.
-      </p>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 32px;">
-      
-      <!-- Feature 1 Card -->
-      <div class="card" style="border-top: 4px solid var(--google-blue);">
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-          <div style="width: 48px; height: 48px; border-radius: 12px; background: var(--google-blue-light); color: var(--google-blue); display: flex; align-items: center; justify-content: center; font-size: 1.5rem;">
-            <i class="fas fa-user-headset"></i>
-          </div>
-          <div>
-            <span class="badge-pill badge-blue" style="margin: 0; font-size: 0.72rem;">Operational Today</span>
-            <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--text);">1. Multilingual Phone AI Assistant</h3>
-          </div>
-        </div>
-        <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 20px; line-height: 1.6;">
-          An ordinary phone user dials our Exophone number. Ph2AI greets them warmly and conducts a full spoken conversation in English, Hindi, Gujarati, Marathi, Tamil, or Telugu.
-        </p>
-        <div style="background: var(--bg-surface); border-radius: var(--radius-md); padding: 16px; margin-bottom: 20px;">
-          <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 10px;">Key Capabilities:</div>
-          <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; color: var(--text);">
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Zero Hardware Barrier:</strong> Works on any ₹800 button phone.</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Real-Time Google Search Grounding:</strong> Mandi prices, weather advisories, crop care, and government schemes.</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Autonomous Language Switching:</strong> Switches language automatically as soon as the caller switches.</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Under 800ms Latency:</strong> Powered by Gemini 3.5 Live Voicebot WebSockets.</li>
-          </ul>
-        </div>
-        <a href="#test-guide" class="btn btn-outline" style="width: 100%;">See Test Steps &rarr;</a>
-      </div>
-
-      <!-- Feature 2 Card -->
-      <div class="card" style="border-top: 4px solid var(--google-green);">
-        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-          <div style="width: 48px; height: 48px; border-radius: 12px; background: var(--google-green-light); color: var(--google-green); display: flex; align-items: center; justify-content: center; font-size: 1.5rem;">
-            <i class="fas fa-exchange-alt"></i>
-          </div>
-          <div>
-            <span class="badge-pill badge-green" style="margin: 0; font-size: 0.72rem;">Operational Today</span>
-            <h3 style="font-size: 1.35rem; font-weight: 800; color: var(--text);">2. Live Translated Telephone Bridge</h3>
-          </div>
-        </div>
-        <p style="color: var(--text-secondary); font-size: 0.95rem; margin-bottom: 20px; line-height: 1.6;">
-          Ph2AI dials any recipient's phone number and translates live between two parties speaking completely different languages (e.g. Gujarati &harr; French or Hindi &harr; English).
-        </p>
-        <div style="background: var(--bg-surface); border-radius: var(--radius-md); padding: 16px; margin-bottom: 20px;">
-          <div style="font-size: 0.82rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; margin-bottom: 10px;">Key Capabilities:</div>
-          <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 0.9rem; color: var(--text);">
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Dual-Leg Audio Isolation:</strong> Neither caller hears the other's raw foreign voice. Zero audio bleed!</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Rhodes Comfort Audio:</strong> Soft chime plays while Gemini translates so neither side thinks the call dropped.</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Strict Half-Duplex Floor Locking:</strong> Eliminates acoustic echo loops and overlapping translations.</li>
-            <li><i class="fas fa-check-circle" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Conversational Dialing:</strong> Just say <em>"Call my son"</em> or give a 10-digit number.</li>
-          </ul>
-        </div>
-        <a href="#test-guide" class="btn btn-outline" style="width: 100%;">See Test Steps &rarr;</a>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- Live Judge Dialing Guide -->
-  <section class="container" id="test-guide" style="padding-top: 10px;">
-    <div class="card" style="border: 2px solid #e8eaed; background: #ffffff;">
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 16px; margin-bottom: 24px;">
+    <section class="demo" id="demo"><div class="wrap">
+      <div class="demo-top reveal">
         <div>
-          <div class="badge-pill badge-yellow"><i class="fas fa-phone-laptop"></i> Live Judge Testing Guide</div>
-          <h2 style="font-size: 1.8rem; font-weight: 800; color: var(--text);">How to Test Ph2AI from Any Phone</h2>
-          <p style="color: var(--text-secondary); font-size: 0.95rem;">Dial from any mobile or landline anywhere in India (or internationally with +91).</p>
+          <p class="section-kicker">Call recording</p>
+          <h2 class="section-title">Hear voice assist and translation.</h2>
+          <p class="section-lede">The video shows the assistant greeting and short English/French excerpts from the translated call. Siebel Options 3–5 are on the live number and in chat.</p>
         </div>
-        <div style="background: var(--google-blue-light); border: 1px solid rgba(26,115,232,0.2); padding: 12px 20px; border-radius: var(--radius-md); text-align: right;">
-          <div style="font-size: 0.78rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Direct Dial Number</div>
-          <a href="tel:+917948504917" style="font-size: 1.4rem; font-weight: 800; color: var(--google-blue); font-family: var(--font-mono); text-decoration: none;">+91 7948504917</a>
-        </div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 28px;">
-        
-        <!-- Step Column 1 -->
-        <div style="background: var(--bg-surface); padding: 22px; border-radius: var(--radius-md); border: 1px solid var(--border);">
-          <div style="font-weight: 800; font-size: 1.1rem; color: var(--google-blue); margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
-            <i class="fas fa-comments"></i> Testing the AI Assistant
+        <div class="demo-links">
+          <a class="button button-primary" href="Ph2AI_Buildathon_Demo.mp4" download>Download video</a>
+          <div class="demo-platforms">
+            <a class="button platform-link" href="https://youtu.be/EAKi_fl8heE" target="_blank" rel="noopener noreferrer">Watch on YouTube</a>
+            <a class="button platform-link" href="https://drive.google.com/file/d/1Aiv5fCDR3_vquJAHpG-cHdljs5Rf_Ff3/view?usp=sharing" target="_blank" rel="noopener noreferrer">Google Drive</a>
           </div>
-          <ol style="padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem; color: var(--text-secondary);">
-            <li>Dial <strong>+91 7948504917</strong>.</li>
-            <li>Press <strong>1</strong> (or simply stay on the line) to enter the AI Voice Assistant.</li>
-            <li>Speak naturally in <strong>Hindi, Gujarati, English, Marathi, or Tamil</strong>.</li>
-            <li>Try asking:
-              <ul style="margin-top: 6px; padding-left: 18px; list-style: disc;">
-                <li><em>"Who built you and why?"</em> (Listen to Naimish Kathrani & Buildathon mission attribution!)</li>
-                <li><em>"Wheat mandi price in Gujarat today?"</em> (Google Search grounded)</li>
-                <li><em>"How can Ph2AI help rural farmers and MSME traders?"</em></li>
-              </ul>
-            </li>
-          </ol>
-        </div>
-
-        <!-- Step Column 2 -->
-        <div style="background: var(--bg-surface); padding: 22px; border-radius: var(--radius-md); border: 1px solid var(--border);">
-          <div style="font-weight: 800; font-size: 1.1rem; color: var(--google-green); margin-bottom: 14px; display: flex; align-items: center; gap: 8px;">
-            <i class="fas fa-phone-arrow-up-right"></i> Testing Live Translated Calls
-          </div>
-          <ol style="padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 0.9rem; color: var(--text-secondary);">
-            <li>While talking to the assistant, say:
-              <br><em>"Call my son"</em>, <em>"Call my wife in Gujarati"</em>, or give any 10-digit number.
-            </li>
-            <li>Or dial in and press <strong>2</strong> to enter Keypad Demo mode:
-              <ul style="margin-top: 6px; padding-left: 18px; list-style: disc;">
-                <li>Enter recipient's 10-digit number followed by <strong>#</strong> (e.g. <em>9XXXXXXXXX#</em>).</li>
-                <li>Press <strong>1</strong> for Gujarati, <strong>2</strong> for Hindi, <strong>3</strong> for English, <strong>4</strong> for French.</li>
-              </ul>
-            </li>
-            <li>Recipient's phone rings! When answered, they press <strong>1</strong> to accept, and Ph2AI begins live bidirectional translation!</li>
-          </ol>
-        </div>
-
-      </div>
-
-      <!-- Masked Family Quick-Dial Note -->
-      <div style="margin-top: 20px; padding: 14px 18px; background: #fff8e1; border: 1px solid #ffe082; border-radius: var(--radius-sm); font-size: 0.85rem; color: #5d4037;">
-        <strong><i class="fas fa-shield-alt"></i> Privacy & Deterministic Routing:</strong>
-        Personal family numbers are securely masked (Founder: <code>+91 7XXXX-X9689</code>, Son: <code>+91 8XXXX-X6026</code>, Wife: <code>+91 9XXXX-X9693</code>). During live evaluation, judges can dial their own colleague's phone number by simply reciting the 10 digits to the assistant!
-      </div>
-    </div>
-  </section>
-
-  <!-- Dual-Leg Architecture Diagram & Explanation -->
-  <section class="container" id="architecture">
-    <div class="section-header">
-      <div class="badge-pill badge-green"><i class="fas fa-network-wired"></i> Engineering Innovation</div>
-      <h2 class="section-title">Dual-Stream Isolated Audio Bridge</h2>
-      <p class="section-subtitle">
-        Why standard conference rooms fail for live AI translation and how Ph2AI achieves echo-free, zero-bleed communication.
-      </p>
-    </div>
-
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: stretch;">
-      
-      <!-- Left: The Problem -->
-      <div class="card" style="border-left: 4px solid var(--google-red);">
-        <div style="color: var(--google-red); font-weight: 800; font-size: 1.15rem; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-          <i class="fas fa-times-circle"></i> Why Standard Conference Calls Fail
-        </div>
-        <p style="color: var(--text-secondary); font-size: 0.92rem; line-height: 1.6; margin-bottom: 16px;">
-          In a standard 3-way conference room (used by legacy aggregators), both callers share a single audio channel. When Person A speaks Gujarati, Person B hears the raw Gujarati speech immediately, followed seconds later by the AI's translated English voice.
-        </p>
-        <ul style="list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 0.88rem; color: var(--text);">
-          <li style="color: var(--google-red);"><i class="fas fa-ban" style="margin-right: 8px;"></i> <strong>Confusing Audio Clutter:</strong> Overlapping speech makes natural conversation impossible.</li>
-          <li style="color: var(--google-red);"><i class="fas fa-ban" style="margin-right: 8px;"></i> <strong>Acoustic Echo Feedback:</strong> AI voice feeds back into microphones, triggering endless phantom translations.</li>
-          <li style="color: var(--google-red);"><i class="fas fa-ban" style="margin-right: 8px;"></i> <strong>Dead Air Dropouts:</strong> Long silent pauses make callers believe the call disconnected.</li>
-        </ul>
-      </div>
-
-      <!-- Right: Ph2AI's Solution -->
-      <div class="card" style="border-left: 4px solid var(--google-green);">
-        <div style="color: var(--google-green); font-weight: 800; font-size: 1.15rem; margin-bottom: 12px; display: flex; align-items: center; gap: 8px;">
-          <i class="fas fa-check-circle"></i> Ph2AI's Isolated Audio Bridge
-        </div>
-        <p style="color: var(--text-secondary); font-size: 0.92rem; line-height: 1.6; margin-bottom: 16px;">
-          Ph2AI maintains <strong>two physically isolated WebSocket legs</strong> managed by our Cloud Run relay. Audio is never mixed across legs:
-        </p>
-        <ul style="list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 0.88rem; color: var(--text);">
-          <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Leg A (Caller A &harr; Cloud Run):</strong> Receives Caller A's Gujarati audio. Caller A only hears synthesized Gujarati responses.</li>
-          <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Leg B (Cloud Run &harr; Caller B):</strong> Dials Caller B outbound. Caller B only hears synthesized French/English responses.</li>
-          <li><i class="fas fa-check" style="color: var(--google-green); margin-right: 8px;"></i> <strong>Comfort Audio & Floor-Lock:</strong> Rhodes chime plays during Gemini synthesis; floor locking prevents speech collisions.</li>
-        </ul>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- Google AI Stack & Antigravity -->
-  <section class="container" id="tech-stack" style="background: var(--bg-surface); border-radius: var(--radius-lg); border: 1px solid var(--border);">
-    <div class="section-header">
-      <div class="badge-pill badge-blue"><i class="fab fa-google"></i> Powered by Google AI</div>
-      <h2 class="section-title">Built with Google Antigravity & Cloud Run</h2>
-      <p class="section-subtitle">
-        Architected for enterprise-grade 99.9% uptime, zero scheduling jitter, and sub-second voice latency.
-      </p>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px;">
-      
-      <div class="card" style="padding: 20px;">
-        <div style="font-size: 1.5rem; color: var(--google-blue); margin-bottom: 10px;"><i class="fas fa-cube"></i></div>
-        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Google Antigravity</h4>
-        <p style="font-size: 0.85rem; color: var(--text-secondary);">Agentic IDE enabling autonomous development, cross-file refactoring, and automated deployment.</p>
-      </div>
-
-      <div class="card" style="padding: 20px;">
-        <div style="font-size: 1.5rem; color: var(--google-green); margin-bottom: 10px;"><i class="fas fa-language"></i></div>
-        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Gemini 3.5 Live</h4>
-        <p style="font-size: 0.85rem; color: var(--text-secondary);">Sub-second cross-lingual translation bridge with direct speech-to-speech comprehension.</p>
-      </div>
-
-      <div class="card" style="padding: 20px;">
-        <div style="font-size: 1.5rem; color: var(--google-yellow); margin-bottom: 10px;"><i class="fas fa-waveform"></i></div>
-        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Gemini 3.8 Flash TTS</h4>
-        <p style="font-size: 0.85rem; color: var(--text-secondary);">Human-quality voice synthesis in 12+ Indic languages with native colloquial accents.</p>
-      </div>
-
-      <div class="card" style="padding: 20px;">
-        <div style="font-size: 1.5rem; color: var(--google-red); margin-bottom: 10px;"><i class="fas fa-cloud"></i></div>
-        <h4 style="font-size: 1.05rem; font-weight: 700; margin-bottom: 6px;">Google Cloud Run</h4>
-        <p style="font-size: 0.85rem; color: var(--text-secondary);">2 vCPUs, 2 GiB RAM, zero-throttling dedicated instances with auto-scaling resilience.</p>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- Transformative Impact -->
-  <section class="container">
-    <div class="section-header">
-      <div class="badge-pill badge-green"><i class="fas fa-globe-asia"></i> The Next Billion Users</div>
-      <h2 class="section-title">Transformative Impact Across India & Emerging Markets</h2>
-      <p class="section-subtitle">
-        Bridging the digital divide for 500M+ Indians and unlocking commerce for 63M+ MSMEs.
-      </p>
-    </div>
-
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px;">
-      
-      <div class="card">
-        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--google-blue); margin-bottom: 10px;"><i class="fas fa-tractor"></i> 500M+ Rural Citizens</h4>
-        <p style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.6;">
-          Farmers, artisans, and daily wage earners access weather alerts, mandi crop prices, and welfare schemes without needing smartphones or digital literacy.
-        </p>
-      </div>
-
-      <div class="card">
-        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--google-green); margin-bottom: 10px;"><i class="fas fa-store"></i> 63M+ Indian MSMEs</h4>
-        <p style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.6;">
-          Traders negotiate seamlessly across language barriers (e.g., Surat textile merchants speaking to Tamil Nadu weavers or European buyers) over a live call.
-        </p>
-      </div>
-
-      <div class="card">
-        <h4 style="font-size: 1.15rem; font-weight: 800; color: var(--google-yellow); margin-bottom: 10px;"><i class="fas fa-landmark"></i> Government & NGO Helplines</h4>
-        <p style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.6;">
-          Replaces frustrating IVR trees (<em>"press 1 for English..."</em>) with natural conversational phone agents for civic services and healthcare hotlines.
-        </p>
-      </div>
-
-    </div>
-  </section>
-
-  <!-- Submission Deck CTA Banner -->
-  <section class="container" style="padding-top: 10px; padding-bottom: 60px;">
-    <div style="background: linear-gradient(135deg, #1a73e8 0%, #1557b0 100%); border-radius: var(--radius-lg); padding: 44px; color: #ffffff; text-align: center; box-shadow: var(--shadow-lg);">
-      <div style="display: inline-block; background: rgba(255,255,255,0.2); padding: 6px 16px; border-radius: var(--radius-full); font-size: 0.82rem; font-weight: 700; margin-bottom: 16px; text-transform: uppercase;">
-        Official Buildathon Entry
-      </div>
-      <h2 style="font-size: 2.2rem; font-weight: 800; margin-bottom: 14px; letter-spacing: -0.5px;">Review the Full 8-Slide Submission Deck</h2>
-      <p style="font-size: 1.1rem; opacity: 0.95; max-width: 720px; margin: 0 auto 28px; line-height: 1.6;">
-        Explore all slides in a dedicated single-page presentation layout matching the official Google Buildathon format, complete with high-resolution slide renders and downloads.
-      </p>
-      <div style="display: flex; justify-content: center; gap: 16px; flex-wrap: wrap;">
-        <a href="submission.html" class="btn" style="background: #ffffff; color: var(--google-blue); font-size: 1.05rem; padding: 14px 32px;">
-          <i class="fas fa-desktop"></i> View Web Deck Presentation &rarr;
-        </a>
-        <a href="pitch-deck.pdf" target="_blank" class="btn btn-outline" style="background: transparent; color: #ffffff; border-color: rgba(255,255,255,0.5); font-size: 1.05rem; padding: 14px 28px;">
-          <i class="fas fa-download"></i> Download PDF (450 KB)
-        </a>
-        <a href="pitch-deck.pptx" class="btn btn-outline" style="background: transparent; color: #ffffff; border-color: rgba(255,255,255,0.5); font-size: 1.05rem; padding: 14px 28px;">
-          <i class="fas fa-file-powerpoint"></i> Download PPTX
-        </a>
-      </div>
-    </div>
-  </section>
-
-  <!-- Footer -->
-  <footer>
-    <div class="footer-grid">
-      <div class="footer-col">
-        <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 12px;">
-          <div class="logo-icon" style="width: 32px; height: 32px; font-size: 1rem;"><i class="fas fa-phone-alt"></i></div>
-          <span style="font-size: 1.2rem; font-weight: 800; color: var(--text);">Ph2AI</span>
-        </div>
-        <p style="font-size: 0.88rem; line-height: 1.6; margin-bottom: 14px;">
-          Built by <strong>Naimish Kathrani</strong> for the Google DeepMind x Google Cloud Startup Buildathon India 2026. Bringing Google Gemini AI to 500M+ ordinary feature phones.
-        </p>
-        <div style="font-size: 0.82rem; color: var(--text-muted);">
-          Inbound Test Line: <strong style="color: var(--google-blue);">+91 7948504917</strong>
         </div>
       </div>
-
-      <div class="footer-col">
-        <h4>Navigation</h4>
-        <ul>
-          <li><a href="index.html">Home</a></li>
-          <li><a href="submission.html">Buildathon Deck</a></li>
-          <li><a href="#audio-demos">Call Recordings</a></li>
-          <li><a href="#test-guide">Live Dialing Guide</a></li>
-          <li><a href="#architecture">Architecture</a></li>
-        </ul>
+      <div class="player reveal">
+        <video controls playsinline preload="metadata" poster="images/ph2ai_bridge_hero.png">
+          <source src="Ph2AI_Buildathon_Demo.mp4" type="video/mp4">
+          Your browser cannot play MP4. <a href="Ph2AI_Buildathon_Demo.mp4">Download it</a>.
+        </video>
+        <div class="player-bottom">
+          <span>PH2AI · VOICE ASSIST + ENGLISH–FRENCH TRANSLATION</span>
+          <a href="submission.html">Submission dossier</a>
+        </div>
       </div>
+    </div></section>
 
-      <div class="footer-col">
-        <h4>Downloads</h4>
-        <ul>
-          <li><a href="pitch-deck.pdf" target="_blank"><i class="fas fa-file-pdf"></i> Clean Pitch Deck (PDF)</a></li>
-          <li><a href="pitch-deck.pptx"><i class="fas fa-file-powerpoint"></i> Official Slides (.pptx)</a></li>
-          <li><a href="https://github.com/naimishkathrani/ph2ai" target="_blank"><i class="fab fa-github"></i> GitHub Repository</a></li>
-        </ul>
+    <section class="proof" id="proof"><div class="wrap proof-grid">
+      <div class="reveal">
+        <p class="section-kicker">Translated-call evidence</p>
+        <div class="proof-number">181<span>MINUTES CONNECTED</span></div>
       </div>
-
-      <div class="footer-col">
-        <h4>About the Founder</h4>
-        <p style="font-size: 0.85rem; line-height: 1.5; margin-bottom: 10px;">
-          <strong>Naimish Kathrani</strong> &bull; Solo Founder &bull; Ahmedabad, Gujarat, India.
-        </p>
-        <p style="font-size: 0.82rem; color: var(--text-muted); line-height: 1.5;">
-          Dedicated to AI inclusion and democratizing generative intelligence for non-smartphone populations worldwide.
-        </p>
+      <div class="reveal">
+        <h2 class="section-title">Both legs. One conversation.</h2>
+        <div class="leg-list" style="margin-top:22px">
+          <div class="leg"><b>CALLER LEG</b><span>English speech into the bridge.</span></div>
+          <div class="leg"><b>RECIPIENT LEG</b><span>French speech returned across the bridge.</span></div>
+        </div>
+        <small>Exotel record: both legs completed. Prototype baseline ≈ ₹3.68 / connected minute (20 Nov 2026 sample). Siebel Options 3–5 are additional live paths on the same line.</small>
       </div>
-    </div>
+    </div></section>
 
-    <div class="footer-bottom">
-      <div>&copy; 2026 Ph2AI. Submitted to Google DeepMind &times; Google Cloud Startup Buildathon India.</div>
-      <div>Hosted on Hostinger &bull; Cloud Run in us-central1</div>
-    </div>
-  </footer>
+    <section class="end"><div class="wrap end-content">
+      <div>
+        <p class="section-kicker">Ph2AI · Startup Buildathon India 2026</p>
+        <h2>Voice in.<br>CRM in reach.<br>Chat when needed.</h2>
+        <p>Ordinary phones for assist and translation. Employee and customer Siebel paths on the call. Browser chat ready to embed in CRM, apps, and later email or SMS.</p>
+      </div>
+      <div class="actions">
+        <a class="button button-ghost" href="tel:+917948504917">Call +91 79485 04917</a>
+        <a class="button button-primary" href="siebel-chat.html">Open CRM chat</a>
+      </div>
+    </div></section>
+  </main>
 
+  <footer class="footer"><div class="wrap footer-in">
+    <span>© 2026 Ph2AI · Naimish Kathrani</span>
+    <span>Classroom CRM chat also on <a href="https://siebeltraining.shreejientserv.in/siebel_ai_chat.html">siebeltraining</a> · portal <a href="https://ph2ai.shreejientserv.in">ph2ai.shreejientserv.in</a></span>
+  </div></footer>
+
+  <script>
+    const wave = document.getElementById('soundwave');
+    for (let i = 0; i < 34; i++) wave.appendChild(document.createElement('i'));
+
+    const modes = {
+      assist: {
+        core: 'Voice AI', coreNote: 'Speak a question, hear an answer',
+        end: 'AI', endTitle: 'Assistant', endNote: 'Spoken response on the call',
+        copy: 'Option 1 — Voice Assist: a spoken AI conversation on a regular phone call.',
+        color: 'blue'
+      },
+      translate: {
+        core: 'Bridge', coreNote: 'Two call legs · separate directions',
+        end: 'FR', endTitle: 'Recipient', endNote: 'The other person speaks French',
+        copy: 'Option 2 — Translated Call: English and French across a live language bridge.',
+        color: 'orange'
+      },
+      sales: {
+        core: 'Ph2AI', coreNote: 'Employee tools into Siebel',
+        end: 'CRM', endTitle: 'SalesRep Ronny', endNote: 'Accounts · contacts · updates',
+        copy: 'Option 3 — Siebel sales employee: operate CRM by voice as SalesRep Ronny (TRAINEE10).',
+        color: 'blue'
+      },
+      care: {
+        core: 'Ph2AI', coreNote: 'Care position into Siebel',
+        end: 'CRM', endTitle: 'Care Rep John', endNote: 'Care data · sales denial demo',
+        copy: 'Option 4 — Siebel care employee: Care Rep John (TRAINEE11) with real position visibility.',
+        color: 'orange'
+      },
+      customer: {
+        core: 'Ph2AI', coreNote: 'Customer self-service',
+        end: 'SR', endTitle: 'Telecom customer', endNote: 'Create SR in Siebel',
+        copy: 'Option 5 — Telecom customer: Ph2AI helps with issues and creates Service Requests in Siebel.',
+        color: 'blue'
+      }
+    };
+
+    document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-mode]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      const m = modes[b.dataset.mode];
+      document.getElementById('coreTitle').textContent = m.core;
+      document.getElementById('coreNote').textContent = m.coreNote;
+      document.getElementById('endOrb').textContent = m.end;
+      document.getElementById('endTitle').textContent = m.endTitle;
+      document.getElementById('endNote').textContent = m.endNote;
+      document.getElementById('routeCopy').textContent = m.copy;
+      document.getElementById('endOrb').style.color = m.color === 'orange' ? 'var(--orange)' : 'var(--blue)';
+    }));
+
+    const io = new IntersectionObserver(entries => entries.forEach(e => {
+      if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); }
+    }), { threshold: .12 });
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  </script>
 </body>
 </html>
