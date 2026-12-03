@@ -54,8 +54,20 @@ def _save_draft(login: str, draft: Dict[str, Any]) -> None:
 REQUIRED = ["first_name", "last_name"]
 OPTIONAL = ["account_name", "job_title", "email", "phone"]
 
-_SQLPLUS = r"C:\app\oracle\product\19.0.0\dbhome_1\bin\sqlplus.exe"
-_DB = "SIEBEL/SIEBEL123@SIEBDB"
+_SQLPLUS = os.getenv(
+    "SIEBEL_SQLPLUS",
+    r"C:\app\oracle\product\19.0.0\dbhome_1\bin\sqlplus.exe",
+)
+_DB = os.getenv("SIEBEL_DB_CONN", "SIEBEL/SIEBEL123@SIEBDB")
+_SQL_UNAVAILABLE = (
+    "Contact create via REST is blocked on this classroom (Contact IO user-key / SBL-EAI-04397), "
+    "and Oracle SQL*Plus is not available on the Ph2AI host (or DB port 1521 is closed).\n\n"
+    "**Create the Contact in Siebel UI instead:**\n"
+    "1. Open Call Center → Accounts → open your account (e.g. Alpha Telecom Ph2AI Demo).\n"
+    "2. Contacts view tab → New → First Name / Last Name → Save.\n"
+    "3. Optional: Cellular Phone, Email, Job Title.\n\n"
+    "Say **Help me create a contact** again after SQL*Plus + DB access are restored on this server."
+)
 
 _ANYTHING_ELSE = "Do you need help with anything else?"
 
@@ -121,6 +133,16 @@ def is_switch_away_intent(message: str) -> bool:
         "walk me",
         "show my",
         "list my",
+        "contacts under",
+        "pull contacts",
+        "show contacts",
+        "list contacts",
+        "service request",
+        "update account",
+        "show accounts",
+        "my accounts",
+        "srs under",
+        "assets under",
     )
     if any(k in m for k in markers):
         return True
@@ -159,34 +181,49 @@ def clear_draft(login: str) -> None:
         pass
 
 
+def _sql_ready() -> bool:
+    return bool(_SQLPLUS) and os.path.isfile(_SQLPLUS)
+
+
 def _sql(sql: str) -> str:
-    proc = subprocess.run(
-        [_SQLPLUS, "-S", _DB],
-        input=sql,
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    if not _sql_ready():
+        raise FileNotFoundError(_SQL_UNAVAILABLE)
+    try:
+        proc = subprocess.run(
+            [_SQLPLUS, "-S", _DB],
+            input=sql,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    except FileNotFoundError as e:
+        raise FileNotFoundError(_SQL_UNAVAILABLE) from e
+    except OSError as e:
+        raise RuntimeError(
+            f"Could not run SQL*Plus for Contact create: {e}\n\n{_SQL_UNAVAILABLE}"
+        ) from e
     return (proc.stdout or "") + (proc.stderr or "")
 
 
 def _parse_name_from_message(message: str) -> Tuple[str, str]:
     text = (message or "").strip()
+    # Allow letters + digits (lab names like Neel2 / E2EPipe) but require a leading letter
+    name_tok = r"([A-Za-z][A-Za-z0-9\-']*)"
     m = re.search(
-        r"(?:contact|lead)\s+([A-Za-z][A-Za-z\-']*)(?:\s+([A-Za-z][A-Za-z\-']*))?",
+        rf"(?:contact|lead)\s+{name_tok}(?:\s+{name_tok})?",
         text,
         re.I,
     )
     if not m:
         m = re.search(
-            r"(?:named|name)\s+([A-Za-z][A-Za-z\-']*)(?:\s+([A-Za-z][A-Za-z\-']*))?",
+            rf"(?:named|name)\s+{name_tok}(?:\s+{name_tok})?",
             text,
             re.I,
         )
-    # Bare "Naim K" / "Naimish Kathrani" while filling the form
+    # Bare "Naim K" / "Naimish Kathrani" / "Neel2 Raijada" while filling the form
     if not m:
         m = re.match(
-            r"^([A-Za-z][A-Za-z\-']*)\s+([A-Za-z][A-Za-z\-']*)\s*$",
+            rf"^{name_tok}\s+{name_tok}\s*$",
             text,
         )
     if not m:
@@ -250,8 +287,62 @@ def _ask_for_missing(draft: Dict[str, Any], login: str) -> str:
 
 
 def _update_contact_details(
-    contact_id: str, *, email: str = "", phone: str = "", job_title: str = ""
+    contact_id: str,
+    *,
+    email: str = "",
+    phone: str = "",
+    job_title: str = "",
+    username: str = "TRAINEE00",
 ) -> Dict[str, Any]:
+    body: Dict[str, Any] = {}
+    if email:
+        body["Email Address"] = email
+    if phone:
+        body["Cellular Phone #"] = phone
+    if job_title:
+        body["Job Title"] = job_title
+    if not body:
+        return {"ok": True, "summary": "No detail fields provided."}
+    # Prefer REST PUT (works on this classroom; SQL*Plus is not on Ph2AI host)
+    rest_err: Optional[Exception] = None
+    try:
+        import urllib.parse
+
+        res = _client.execute(
+            f"Contact/Contact/{urllib.parse.quote(contact_id)}",
+            method="PUT",
+            body=body,
+            username=username,
+            password=username,
+            entity="Contact",
+        )
+        return {"ok": True, "via": "rest", "item": res}
+    except SiebelRestError as e:
+        rest_err = e
+        logger.info("Contact REST PUT failed: %s", e)
+        # EAI upsert fallback with Id
+        try:
+            fields = {"Id": contact_id, **body}
+            res = _client.eai_upsert(
+                "Base Contact",
+                "Contact",
+                fields,
+                list_key="ListOfBase Contact",
+                username=username,
+                password=username,
+            )
+            return {"ok": True, "via": "eai", "item": res}
+        except Exception as e2:
+            logger.info("Contact EAI upsert failed: %s", e2)
+    if not _sql_ready():
+        code = getattr(rest_err, "siebel_code", None) if rest_err else None
+        return {
+            "ok": False,
+            "summary": (
+                f"Could not update Contact via REST ({code or 'error'}). "
+                "SQL*Plus is not available on this host."
+            ),
+        }
     cid = contact_id.replace("'", "''")
     sets = ["LAST_UPD=SYSDATE", "LAST_UPD_BY='0-1'", "MODIFICATION_NUM=NVL(MODIFICATION_NUM,0)+1"]
     if email:
@@ -260,23 +351,91 @@ def _update_contact_details(
         sets.append(f"CELL_PH_NUM='{phone.replace(chr(39), chr(39)+chr(39))}'")
     if job_title:
         sets.append(f"JOB_TITLE='{job_title.replace(chr(39), chr(39)+chr(39))}'")
-    if len(sets) <= 3:
-        return {"ok": True, "summary": "No detail fields provided."}
     sql = f"""
 SET DEFINE OFF
 UPDATE SIEBEL.S_CONTACT SET {", ".join(sets)} WHERE ROW_ID='{cid}';
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+    try:
+        out = _sql(sql)
+    except (FileNotFoundError, RuntimeError) as err:
+        return {"ok": False, "summary": str(err)}
     if re.search(r"ORA-\d+", out or "", re.I):
         return {"ok": False, "summary": out[-300:]}
-    return {"ok": True}
+    return {"ok": True, "via": "sql"}
 
 
 def _attach_address(
-    contact_id: str, addr: str, city: str = "", state: str = "", zipcode: str = ""
+    contact_id: str,
+    addr: str,
+    city: str = "",
+    state: str = "",
+    zipcode: str = "",
+    username: str = "TRAINEE00",
 ) -> Dict[str, Any]:
+    """Attach Personal Address via REST child; SQL only if sqlplus exists."""
+    import urllib.parse
+
+    cid_q = urllib.parse.quote(contact_id)
+    body = {
+        "Street Address": addr,
+        "City": city,
+        "State": state,
+        "Postal Code": zipcode,
+        "Country": "India",
+    }
+    try:
+        kids = _client.execute(
+            f"Contact/Contact/{cid_q}/Personal Address",
+            method="GET",
+            username=username,
+            password=username,
+            entity="Contact",
+        )
+        items = kids.get("items") if isinstance(kids, dict) else None
+        if isinstance(items, dict):
+            items = [items]
+        if not isinstance(items, list):
+            items = []
+        if items:
+            addr_id = str(items[0].get("Id") or "").strip()
+            if addr_id:
+                res = _client.execute(
+                    f"Contact/Contact/{cid_q}/Personal Address/{urllib.parse.quote(addr_id)}",
+                    method="PUT",
+                    body=body,
+                    username=username,
+                    password=username,
+                    entity="Contact",
+                )
+                return {"ok": True, "via": "rest", "Id": addr_id, "item": res}
+        res = _client.execute(
+            f"Contact/Contact/{cid_q}/Personal Address",
+            method="POST",
+            body=body,
+            username=username,
+            password=username,
+            entity="Contact",
+        )
+        rid = ""
+        if isinstance(res, dict):
+            items = res.get("items") or res
+            if isinstance(items, dict):
+                rid = str(items.get("Id") or "")
+            elif isinstance(items, list) and items:
+                rid = str(items[0].get("Id") or "")
+        return {"ok": True, "via": "rest-post", "Id": rid, "item": res}
+    except SiebelRestError as e:
+        logger.info("Contact address REST failed: %s", e)
+        if not _sql_ready():
+            return {
+                "ok": False,
+                "summary": (
+                    "Address via REST failed and SQL*Plus is not on this host. "
+                    "Add Personal Address in Siebel UI for this contact."
+                ),
+            }
     cid = contact_id.replace("'", "''")
     rid = f"1-LABD{uuid.uuid4().hex[:7].upper()}"
     a = (addr or "").replace("'", "''")
@@ -301,10 +460,13 @@ UPDATE SIEBEL.S_CONTACT SET PR_PER_ADDR_ID='{rid}',
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+    try:
+        out = _sql(sql)
+    except (FileNotFoundError, RuntimeError) as err:
+        return {"ok": False, "summary": str(err)}
     if re.search(r"ORA-\d+", out or "", re.I):
         return {"ok": False, "summary": out[-300:]}
-    return {"ok": True, "Id": rid}
+    return {"ok": True, "via": "sql", "Id": rid}
 
 
 def find_duplicate_contact(
@@ -367,30 +529,36 @@ def create_contact_record(
     username: str = "TRAINEE00",
 ) -> Dict[str, Any]:
     person_uid = f"LAB-{username}-{uuid.uuid4().hex[:10].upper()}"
+    # Full user-key payload — Personal Contact + Org fields avoid SBL-EAI-04397 on this IO
     payloads = [
         {
             "First Name": first_name,
             "Last Name": last_name,
             "Person UId": person_uid,
+            "Personal Contact": "N",
+            "Primary Organization Id": "0-R9NH",
+            "Primary Organization": "Default Organization",
             "Account Id": account_id,
             "Primary Account Name": account_name,
             "Email Address": email,
             "Cellular Phone #": phone,
             "Job Title": job_title,
-            "Primary Organization Id": "0-R9NH",
-            "Primary Organization": "Default Organization",
         },
         {
             "First Name": first_name,
             "Last Name": last_name,
             "Person UId": person_uid,
-            "Account Id": account_id,
+            "Personal Contact": "N",
+            "Primary Organization Id": "0-R9NH",
+            "Primary Organization": "Default Organization",
             "Cellular Phone #": phone,
             "Email Address": email,
+            "Job Title": job_title,
         },
     ]
+    last_rest_err: Optional[str] = None
     for body in payloads:
-        body = {k: v for k, v in body.items() if v}
+        body = {k: v for k, v in body.items() if v not in (None, "")}
         try:
             res = _client.execute(
                 "Contact/Contact",
@@ -400,9 +568,14 @@ def create_contact_record(
                 password=username,
                 entity="Contact",
             )
-            return {"ok": True, "via": "rest", "item": res, "Id": res.get("Id")}
-        except SiebelRestError:
-            pass
+            item = res.get("items") if isinstance(res, dict) and "items" in res else res
+            if isinstance(item, dict) and item.get("Id"):
+                return {"ok": True, "via": "rest", "item": item, "Id": item.get("Id")}
+            if isinstance(res, dict) and res.get("Id"):
+                return {"ok": True, "via": "rest", "item": res, "Id": res.get("Id")}
+        except SiebelRestError as e:
+            last_rest_err = f"{e.siebel_code or e.status_code}: {e.raw_error or e.explanation}"
+            logger.info("Contact REST create failed: %s", last_rest_err[:240])
         if account_id:
             try:
                 child = {
@@ -411,6 +584,9 @@ def create_contact_record(
                         "First Name",
                         "Last Name",
                         "Person UId",
+                        "Personal Contact",
+                        "Primary Organization Id",
+                        "Primary Organization",
                         "Cellular Phone #",
                         "Email Address",
                         "Job Title",
@@ -425,9 +601,22 @@ def create_contact_record(
                     password=username,
                     entity="Contact",
                 )
-                return {"ok": True, "via": "rest-child", "item": res, "Id": res.get("Id")}
-            except SiebelRestError:
-                pass
+                item = res.get("items") if isinstance(res, dict) and "items" in res else res
+                if isinstance(item, dict) and item.get("Id"):
+                    return {"ok": True, "via": "rest-child", "item": item, "Id": item.get("Id")}
+            except SiebelRestError as e:
+                last_rest_err = f"{e.siebel_code or e.status_code}: {e.raw_error or e.explanation}"
+
+    if not _sql_ready():
+        return {
+            "ok": False,
+            "summary": (
+                f"Contact REST create failed"
+                + (f" ({last_rest_err[:180]})" if last_rest_err else "")
+                + f".\n\n{_SQL_UNAVAILABLE}"
+            ),
+            "error": last_rest_err,
+        }
 
     row_id = f"1-LAB{uuid.uuid4().hex[:8].upper()}"
     fn = first_name.replace("'", "''")
@@ -479,7 +668,10 @@ INSERT INTO SIEBEL.S_CONTACT (
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+    try:
+        out = _sql(sql)
+    except (FileNotFoundError, RuntimeError) as e:
+        return {"ok": False, "summary": str(e), "error": str(e)}
     if re.search(r"ORA-\d+", out or "", re.I):
         return {
             "ok": False,
@@ -552,7 +744,44 @@ def _resolve_or_create_account(name: str, username: str) -> Dict[str, Any]:
     }
 
 
-def _link_contact_to_account(contact_id: str, account_id: str) -> Dict[str, Any]:
+def _link_contact_to_account(
+    contact_id: str, account_id: str, username: str = "TRAINEE00"
+) -> Dict[str, Any]:
+    """Set Contact Account Id via REST PUT; SQL only as last resort."""
+    import urllib.parse
+
+    try:
+        res = _client.execute(
+            f"Contact/Contact/{urllib.parse.quote(contact_id)}",
+            method="PUT",
+            body={"Account Id": account_id},
+            username=username,
+            password=username,
+            entity="Contact",
+        )
+        return {"ok": True, "via": "rest", "item": res}
+    except SiebelRestError as e:
+        logger.info("Contact→Account REST link failed: %s", e)
+        try:
+            res = _client.eai_upsert(
+                "Base Contact",
+                "Contact",
+                {"Id": contact_id, "Account Id": account_id},
+                list_key="ListOfBase Contact",
+                username=username,
+                password=username,
+            )
+            return {"ok": True, "via": "eai", "item": res}
+        except Exception as e2:
+            logger.info("Contact→Account EAI link failed: %s", e2)
+        if not _sql_ready():
+            return {
+                "ok": False,
+                "summary": (
+                    "Could not link Contact to Account via REST. "
+                    "Associate in Siebel UI (Contact → Account field)."
+                ),
+            }
     cid = contact_id.replace("'", "''")
     aid = account_id.replace("'", "''")
     sql = f"""
@@ -575,10 +804,13 @@ FROM DUAL WHERE NOT EXISTS (
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+    try:
+        out = _sql(sql)
+    except (FileNotFoundError, RuntimeError) as err:
+        return {"ok": False, "summary": str(err)}
     if re.search(r"ORA-\d+", out or "", re.I):
         return {"ok": False, "summary": out[-300:]}
-    return {"ok": True}
+    return {"ok": True, "via": "sql"}
 
 
 def _yes_no(text: str) -> Optional[bool]:
@@ -624,6 +856,17 @@ def _parse_loose_details(text: str, draft: Dict[str, Any]) -> bool:
     if is_switch_away_intent(text):
         return False
     before = (draft.get("email"), draft.get("phone"), draft.get("job_title"))
+    # Pipe / semicolon paste: phone|email|title  or  phone;email;title
+    raw = (text or "").strip()
+    if "|" in raw or (";" in raw and "@" in raw):
+        parts = [p.strip() for p in re.split(r"[|;]", raw) if p.strip()]
+        for p in parts:
+            if "@" in p and not draft.get("email"):
+                draft["email"] = p
+            elif re.fullmatch(r"\+?\d[\d\-\s()]{6,}\d", p) and not draft.get("phone"):
+                draft["phone"] = re.sub(r"\s+", "", p)
+            elif not draft.get("job_title") and _looks_like_job_title(p):
+                draft["job_title"] = p[:100]
     explicit_title = bool(re.search(r"(?i)(?:job\s*title|title)\s*[:=]", text or ""))
     _parse_field_assignments(text, draft)
     if draft.get("job_title") and not _looks_like_job_title(str(draft.get("job_title"))):
@@ -762,6 +1005,7 @@ def _save_details_and_ask_address(
         email=(draft.get("email") or "").strip(),
         phone=(draft.get("phone") or "").strip(),
         job_title=(draft.get("job_title") or "").strip(),
+        username=user,
     )
     bits = []
     if draft.get("phone"):
@@ -904,7 +1148,7 @@ def _handle_post_create(user: str, draft: Dict[str, Any], text: str) -> Dict[str
                 ),
             )
         addr, city, state, zipcode = _parse_address_line(text)
-        att = _attach_address(cid, addr, city, state, zipcode)
+        att = _attach_address(cid, addr, city, state, zipcode, username=user)
         draft["phase"] = "ask_associate"
         _save_draft(user, draft)
         note = "Address attached." if att.get("ok") else f"Address save issue: {att.get('summary')}"
@@ -970,7 +1214,7 @@ def _handle_post_create(user: str, draft: Dict[str, Any], text: str) -> Dict[str
                     "Try another Account Name, or say **no** to skip."
                 ),
             )
-        link = _link_contact_to_account(cid, upsert["Id"])
+        link = _link_contact_to_account(cid, upsert["Id"], username=user)
         clear_draft(user)
         created_bit = (
             "created new account and linked"

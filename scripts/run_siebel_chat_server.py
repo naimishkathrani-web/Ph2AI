@@ -26,12 +26,13 @@ PORT = int(os.getenv("PORT", "8088"))
 HOST = "0.0.0.0"
 
 # Prefer redesigned portal HTML when present next to training docs
-_PORTAL_CHAT = Path(r"C:\Dev\SiebelTraining\SiebelTraining\docs\siebel_ai_chat.html")
+_PORTAL_CHAT = Path(r"C:\Dev\SiebelTraining\docs\siebel_ai_chat.html")
+_SITES_CHAT = Path(r"C:\sites\SiebelTraining\docs\siebel_ai_chat.html")
 _ROOT_CHAT = Path(r"C:\Siebel\applicationcontainer_external\webapps\ROOT\siebel_ai_chat.html")
 
 
 def _load_chat_html() -> bytes:
-    for path in (_PORTAL_CHAT, _ROOT_CHAT):
+    for path in (_PORTAL_CHAT, _SITES_CHAT, _ROOT_CHAT):
         try:
             if path.is_file():
                 return path.read_text(encoding="utf-8").encode("utf-8")
@@ -84,7 +85,12 @@ class SiebelChatHandler(BaseHTTPRequestHandler):
                 payload = {}
 
             msg = payload.get("message", "")
-            user = payload.get("current_user", "TRAINEE10")
+            user = (
+                payload.get("current_user")
+                or payload.get("username")
+                or payload.get("user")
+                or "TRAINEE10"
+            )
             phone = payload.get("customer_phone", "+919876543210")
             mode = (payload.get("mode") or "demo").lower().strip()
             history = payload.get("history") or []

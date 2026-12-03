@@ -25,6 +25,13 @@ logger = logging.getLogger(__name__)
 class SiebelConfig:
     """Connection settings for Siebel Inbound REST API."""
     base_url: str = os.getenv("SIEBEL_REST_URL", "https://127.0.0.1/siebel/v1.0/data/")
+    service_url: str = os.getenv(
+        "SIEBEL_SERVICE_URL",
+        os.getenv("SIEBEL_REST_URL", "https://127.0.0.1/siebel/v1.0/data/")
+        .rstrip("/")
+        .replace("/data", "/service")
+        + "/",
+    )
     host_header: str = os.getenv("SIEBEL_HOST_HEADER", "siebelvm.shreejientserv.in")
     verify_ssl: bool = os.getenv("SIEBEL_VERIFY_SSL", "false").lower() in ("true", "1", "yes")
     timeout_sec: float = float(os.getenv("SIEBEL_TIMEOUT_SEC", "45"))
@@ -108,9 +115,13 @@ class SiebelClient:
             self._ssl_ctx.check_hostname = False
             self._ssl_ctx.verify_mode = ssl.CERT_NONE
 
-    def _safe_url(self, path: str) -> str:
+    def _safe_url(self, path: str, *, service: bool = False) -> str:
         """Safely encodes URL path while preserving query string."""
-        base = self.config.base_url.rstrip("/") + "/"
+        base = (
+            self.config.service_url.rstrip("/") + "/"
+            if service
+            else self.config.base_url.rstrip("/") + "/"
+        )
         clean_path = path.lstrip("/")
         if "?" in clean_path:
             p, q = clean_path.split("?", 1)
@@ -128,8 +139,10 @@ class SiebelClient:
         username: str,
         password: str,
         body: Optional[Dict[str, Any]] = None,
+        *,
+        service: bool = False,
     ) -> urllib.request.Request:
-        url = self._safe_url(path)
+        url = self._safe_url(path, service=service)
         auth_bytes = f"{username}:{password}".encode("utf-8")
         auth_b64 = base64.b64encode(auth_bytes).decode("ascii")
 
@@ -154,39 +167,155 @@ class SiebelClient:
         username: str = "TRAINEE00",
         password: str = "TRAINEE00",
         entity: str = "record",
+        *,
+        service: bool = False,
     ) -> Dict[str, Any]:
         """Executes a REST request and handles Siebel error mapping."""
-        req = self._build_request(path, method, username, password, body)
-        action = {"POST": "create", "PUT": "update", "PATCH": "update", "GET": "view", "DELETE": "delete"}.get(method.upper(), method.lower())
+        import time
 
-        try:
-            with urllib.request.urlopen(req, context=self._ssl_ctx, timeout=self.config.timeout_sec) as resp:
-                raw_bytes = resp.read()
-                if not raw_bytes:
-                    return {}
-                return json.loads(raw_bytes.decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            err_content = e.read().decode("utf-8", errors="ignore")
-            raw_msg = err_content
-            siebel_code = None
-
+        action = {
+            "POST": "create",
+            "PUT": "update",
+            "PATCH": "update",
+            "GET": "view",
+            "DELETE": "delete",
+        }.get(method.upper(), method.lower())
+        last_http: Optional[urllib.error.HTTPError] = None
+        last_raw = ""
+        # Classroom Tomcat pool occasionally returns NoSuchElementException / idle timeout
+        for attempt in range(3):
+            req = self._build_request(path, method, username, password, body, service=service)
             try:
-                err_json = json.loads(err_content)
-                if isinstance(err_json, dict) and "ERROR" in err_json:
-                    raw_msg = str(err_json["ERROR"])
-            except Exception:
-                pass
+                with urllib.request.urlopen(
+                    req, context=self._ssl_ctx, timeout=self.config.timeout_sec
+                ) as resp:
+                    raw_bytes = resp.read()
+                    if not raw_bytes:
+                        return {}
+                    return json.loads(raw_bytes.decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                err_content = e.read().decode("utf-8", errors="ignore")
+                raw_msg = err_content
+                try:
+                    err_json = json.loads(err_content)
+                    if isinstance(err_json, dict) and "ERROR" in err_json:
+                        raw_msg = str(err_json["ERROR"])
+                except Exception:
+                    pass
+                pool_busy = any(
+                    x in (raw_msg or "")
+                    for x in (
+                        "NoSuchElementException",
+                        "Timeout waiting for idle",
+                        "Could not get a resource from the pool",
+                    )
+                )
+                if pool_busy and attempt < 2:
+                    logger.warning(
+                        "Siebel REST pool busy on %s %s (attempt %s); retrying",
+                        method,
+                        path,
+                        attempt + 1,
+                    )
+                    time.sleep(1.5 * (attempt + 1))
+                    last_http, last_raw = e, raw_msg
+                    continue
+                siebel_code = None
+                code_match = re.search(r"\b(SBL-[A-Z]+-[0-9]+)\b", raw_msg)
+                if code_match:
+                    siebel_code = code_match.group(1)
+                friendly = explain_siebel_error(e.code, raw_msg, action, entity, username)
+                logger.warning(
+                    "Siebel REST error: HTTP %d on %s %s for %s: %s",
+                    e.code,
+                    method,
+                    path,
+                    username,
+                    raw_msg,
+                )
+                raise SiebelRestError(e.code, raw_msg, siebel_code, friendly) from e
+            except Exception as e:
+                logger.error("Network or connection error reaching Siebel REST: %s", e)
+                raise SiebelRestError(
+                    503,
+                    str(e),
+                    None,
+                    f"Could not reach Siebel server at {self.config.base_url}: {e}",
+                ) from e
+        # Unreachable, but keeps type-checkers happy
+        if last_http is not None:
+            friendly = explain_siebel_error(last_http.code, last_raw, action, entity, username)
+            raise SiebelRestError(last_http.code, last_raw, None, friendly)
+        raise SiebelRestError(503, "Siebel REST failed after retries", None, "Siebel REST failed after retries")
 
-            code_match = re.search(r"\b(SBL-[A-Z]+-[0-9]+)\b", raw_msg)
-            if code_match:
-                siebel_code = code_match.group(1)
+    def invoke_service(
+        self,
+        service_name: str,
+        method_name: str,
+        arguments: Optional[Dict[str, Any]] = None,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> Dict[str, Any]:
+        """POST /siebel/v1.0/service/{BusinessService}/{Method} with Siebel `body` wrapper."""
+        path = f"{service_name}/{method_name}"
+        payload = {"body": arguments or {}}
+        return self.execute(
+            path,
+            method="POST",
+            body=payload,
+            username=username,
+            password=password,
+            entity=service_name,
+            service=True,
+        )
 
-            friendly = explain_siebel_error(e.code, raw_msg, action, entity, username)
-            logger.warning("Siebel REST error: HTTP %d on %s %s for %s: %s", e.code, method, path, username, raw_msg)
-            raise SiebelRestError(e.code, raw_msg, siebel_code, friendly) from e
-        except Exception as e:
-            logger.error("Network or connection error reaching Siebel REST: %s", e)
-            raise SiebelRestError(503, str(e), None, f"Could not reach Siebel server at {self.config.base_url}: {e}") from e
+    def eai_upsert(
+        self,
+        int_object_name: str,
+        component_name: str,
+        fields: Dict[str, Any],
+        *,
+        list_key: Optional[str] = None,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+    ) -> Dict[str, Any]:
+        """Upsert a record through EAI Siebel Adapter (works when /data POST hits SBL-EAI-04397)."""
+        list_of = list_key or f"ListOf{int_object_name}"
+        arguments = {
+            "SiebelMessage": {
+                "MessageId": "",
+                "MessageType": "Integration Object",
+                "IntObjectName": int_object_name,
+                "IntObjectFormat": "Siebel Hierarchical",
+                list_of: {component_name: fields},
+            }
+        }
+        return self.invoke_service(
+            "EAI Siebel Adapter",
+            "Upsert",
+            arguments,
+            username=username,
+            password=password,
+        )
+
+    def run_workflow(
+        self,
+        process_name: str,
+        object_id: str,
+        username: str = "TRAINEE00",
+        password: str = "TRAINEE00",
+        extra: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        args: Dict[str, Any] = {"ProcessName": process_name, "Object Id": object_id}
+        if extra:
+            args.update(extra)
+        return self.invoke_service(
+            "Workflow Process Manager",
+            "RunProcess",
+            args,
+            username=username,
+            password=password,
+        )
 
     # --- High-level Business Component operations ---
 
@@ -288,17 +417,40 @@ class SiebelClient:
         password: str = "TRAINEE00",
     ) -> List[Dict[str, Any]]:
         """Retrieve all service requests associated with an account."""
-        search_spec = f"[Account Id] = '{account_name_or_id}'"
-        fields = "Id,SR Number,Abstract,Status,Severity,Priority,Description"
-        path = f"Service Request/Service Request?pageSize={page_size}&fields={urllib.parse.quote(fields)}&searchspec={urllib.parse.quote(search_spec)}"
-        try:
-            res = self.execute(path, method="GET", username=username, password=password, entity="Service Request")
-            items = res.get("items", [])
-            return [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
-        except SiebelRestError as e:
-            if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
-                return []
-            raise
+        ref = (account_name_or_id or "").strip()
+        fields = "Id,SR Number,Abstract,Status,Severity,Priority,Description,Account Id"
+        # Prefer Account Id when caller passes a ROW_ID; else try Account name.
+        looks_like_id = bool(re.fullmatch(r"[0-9A-Za-z][\w-]{2,}", ref)) and " " not in ref
+        specs = (
+            [f"[Account Id] = '{ref}'"]
+            if looks_like_id
+            else [f"[Account] = '{ref.replace(chr(39), chr(39) + chr(39))}'", f"[Account Id] = '{ref}'"]
+        )
+        for search_spec in specs:
+            path = (
+                f"Service Request/Service Request?pageSize={page_size}"
+                f"&fields={urllib.parse.quote(fields)}"
+                f"&searchspec={urllib.parse.quote(search_spec)}"
+            )
+            try:
+                res = self.execute(
+                    path, method="GET", username=username, password=password, entity="Service Request"
+                )
+                # Siebel may return: list under items, single dict under items, or a flat record.
+                if isinstance(res, dict) and "items" in res:
+                    items = res.get("items")
+                    out = [items] if isinstance(items, dict) else (items if isinstance(items, list) else [])
+                elif isinstance(res, dict) and res.get("Id"):
+                    out = [res]
+                else:
+                    out = []
+                if out:
+                    return out
+            except SiebelRestError as e:
+                if e.status_code == 404 or e.siebel_code == "SBL-DAT-00468":
+                    continue
+                raise
+        return []
 
     # Option 5 classroom demo ANI → Naimish / Alpha
     DEMO_ANI_LAST10 = "9876543210"

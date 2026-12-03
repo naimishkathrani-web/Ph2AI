@@ -10,13 +10,16 @@ import logging
 import os
 import re
 import subprocess
+import urllib.parse
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from motabhai.siebel import SiebelClient, SiebelRestError
 from motabhai.siebel_tools import _resolve_account_id, execute_siebel_tool
 
 logger = logging.getLogger(__name__)
+_client = SiebelClient()
 
 _DRAFTS: Dict[str, Dict[str, Any]] = {}
 _DRAFT_DIR = Path(os.getenv("SIEBEL_LAB_DRAFT_DIR", r"C:\Dev\Ph2AI\data\lab_drafts"))
@@ -134,17 +137,40 @@ def is_o2c_intent(message: str) -> bool:
     # Chip text: "Opp — Order — Asset" / "Opp to Order to Asset"
     if re.search(r"\bopp(ortunity|ty)?\b", m) and "order" in m and "asset" in m:
         return True
+    # Pasted field line from the O2C prompt example
+    if "opportunity name" in m and ("account name" in m or "product" in m):
+        return True
     return False
 
 
+_SQL_UNAVAILABLE = (
+    "Order→Asset over REST: Auto Order may need the Siebel UI button; then chat can "
+    "Complete line → Complete header → Auto Asset.\n\n"
+    "**In Siebel UI:** Quote → **Auto Order** → set **line Status = Complete** → "
+    "set **header Status = Complete** → **Auto Asset** (assets under Account).\n"
+    "Or paste `Order Id: …` here after Auto Order and say **Yes** to run Complete + Auto Asset."
+)
+
+
+def _sql_ready() -> bool:
+    return bool(_SQLPLUS) and os.path.isfile(_SQLPLUS)
+
+
 def _sql(sql: str) -> str:
-    proc = subprocess.run(
-        [_SQLPLUS, "-S", _DB],
-        input=sql,
-        capture_output=True,
-        text=True,
-        timeout=90,
-    )
+    if not _sql_ready():
+        raise FileNotFoundError(_SQL_UNAVAILABLE)
+    try:
+        proc = subprocess.run(
+            [_SQLPLUS, "-S", _DB],
+            input=sql,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+    except FileNotFoundError as e:
+        raise FileNotFoundError(_SQL_UNAVAILABLE) from e
+    except OSError as e:
+        raise RuntimeError(f"Could not run SQL*Plus for O2C: {e}\n\n{_SQL_UNAVAILABLE}") from e
     return (proc.stdout or "") + (proc.stderr or "")
 
 
@@ -163,15 +189,20 @@ def _no(message: str) -> bool:
 
 
 def _postn_for(login: str) -> str:
-    out = _sql(
-        f"""
+    if not _sql_ready():
+        return "0-5220"
+    try:
+        out = _sql(
+            f"""
 SET HEADING OFF FEEDBACK OFF PAGESIZE 0
 SELECT NVL(C.PR_HELD_POSTN_ID,'0-5220') FROM SIEBEL.S_USER U
  JOIN SIEBEL.S_CONTACT C ON C.ROW_ID=U.ROW_ID
  WHERE U.LOGIN='{_esc(login)}';
 EXIT
 """
-    )
+        )
+    except Exception:
+        return "0-5220"
     for line in out.splitlines():
         line = line.strip()
         if line and not line.startswith("SELECT") and "ORA-" not in line:
@@ -187,21 +218,7 @@ def _resolve_account(name: str, login: str) -> Tuple[str, str]:
     aid = _resolve_account_id(name, login, login) or ""
     if aid:
         return aid, name
-    # SQL lookup
-    out = _sql(
-        f"""
-SET HEADING OFF FEEDBACK OFF PAGESIZE 0
-SELECT ROW_ID||'|'||NAME FROM SIEBEL.S_ORG_EXT
- WHERE UPPER(NAME)=UPPER('{_esc(name)}') AND ROWNUM=1;
-EXIT
-"""
-    )
-    for line in out.splitlines():
-        line = line.strip()
-        if "|" in line:
-            parts = line.split("|", 1)
-            return parts[0], parts[1]
-    # create via tool
+    # create via REST tool (no SQL required)
     result = execute_siebel_tool(
         "create_account",
         {"name": name, "location": "Lab", "description": f"Created during O2C by {login}"},
@@ -209,31 +226,26 @@ EXIT
     )
     item = (result or {}).get("item") or {}
     aid = item.get("Id") or ""
-    if not aid:
-        # SQL create minimal account party
-        aid = f"1-LABA{uuid.uuid4().hex[:7].upper()}"
-        _sql(
-            f"""
-SET DEFINE OFF
-INSERT INTO SIEBEL.S_PARTY (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  ADMIN_ADJ_FLG, ED_DELETED_FLG, ED_ENABLED_FLG, PARTY_TYPE_CD, PARTY_UID, ROOT_PARTY_FLG, NAME
-) VALUES (
-  '{aid}', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  'N','N','Y','Organization','{aid}','N','{_esc(name)}'
-);
-INSERT INTO SIEBEL.S_ORG_EXT (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  PAR_ROW_ID, BU_ID, NAME, LOC, CUST_STAT_CD
-) VALUES (
-  '{aid}', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  '{aid}', '0-R9NH', '{_esc(name)}', 'Lab', 'Active'
-);
-COMMIT;
+    if aid:
+        return aid, item.get("Name") or name
+    if _sql_ready():
+        try:
+            out = _sql(
+                f"""
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0
+SELECT ROW_ID||'|'||NAME FROM SIEBEL.S_ORG_EXT
+ WHERE UPPER(NAME)=UPPER('{_esc(name)}') AND ROWNUM=1;
 EXIT
 """
-        )
-    return aid, name
+            )
+            for line in out.splitlines():
+                line = line.strip()
+                if "|" in line:
+                    parts = line.split("|", 1)
+                    return parts[0], parts[1]
+        except Exception:
+            pass
+    return "", name
 
 
 def _resolve_product(text: str) -> Dict[str, Any]:
@@ -243,9 +255,10 @@ def _resolve_product(text: str) -> Dict[str, Any]:
     for key, prod in _PRODUCTS.items():
         if key in m:
             return dict(prod)
-    # bare name match
-    out = _sql(
-        f"""
+    if _sql_ready():
+        try:
+            out = _sql(
+                f"""
 SET HEADING OFF FEEDBACK OFF PAGESIZE 0
 SELECT P.ROW_ID||'|'||P.NAME||'|'||NVL(I.STD_PRI_UNIT,0)
   FROM SIEBEL.S_PROD_INT P
@@ -253,15 +266,17 @@ SELECT P.ROW_ID||'|'||P.NAME||'|'||NVL(I.STD_PRI_UNIT,0)
  WHERE UPPER(P.NAME) LIKE UPPER('%{_esc(text.strip())}%') AND ROWNUM=1;
 EXIT
 """
-    )
-    for line in out.splitlines():
-        if "|" in line:
-            pid, pname, price = line.strip().split("|", 2)
-            try:
-                pr = float(price)
-            except Exception:
-                pr = 60.0
-            return {"id": pid, "name": pname, "price": pr}
+            )
+            for line in out.splitlines():
+                if "|" in line:
+                    pid, pname, price = line.strip().split("|", 2)
+                    try:
+                        pr = float(price)
+                    except Exception:
+                        pr = 60.0
+                    return {"id": pid, "name": pname, "price": pr}
+        except Exception:
+            pass
     return dict(_DEFAULT_PRODUCT)
 
 
@@ -279,6 +294,14 @@ def _parse_fields(message: str, draft: Dict[str, Any]) -> None:
     m = re.search(r"(?:price\s*list)\s*[:=]\s*[\"']?([^\"'\n,]+)", text, re.I)
     if m:
         draft["price_list_name"] = m.group(1).strip()
+    m = re.search(
+        r"(?:order\s*id|order\s*number|order\s*#)\s*[:=]?\s*[`\"']?([A-Za-z0-9\-]+)[`\"']?",
+        text,
+        re.I,
+    )
+    if m:
+        draft["order_id"] = m.group(1).strip()
+        draft.setdefault("order_num", draft["order_id"])
     # free-form: under Account X
     if not draft.get("account_name"):
         m = re.search(r"\bunder\s+([A-Za-z0-9][\w\s&\-.']+)$", text.strip(), re.I)
@@ -306,12 +329,75 @@ def _parse_fields(message: str, draft: Dict[str, Any]) -> None:
 def _create_opportunity(draft: Dict[str, Any], login: str) -> Dict[str, Any]:
     aid, aname = _resolve_account(draft.get("account_name") or "", login)
     if not aid:
-        return {"ok": False, "error": "Account Name is required."}
+        return {"ok": False, "error": "Account Name is required (or could not be resolved via REST)."}
     opty_name = (draft.get("opty_name") or f"{aname} - Lab Broadband Opportunity").strip()
     prod = _resolve_product(draft.get("product_name") or "")
+    client_id = f"1-C{uuid.uuid4().hex[:8].upper()}"
+    try:
+        res = _client.eai_upsert(
+            "Base Opportunity",
+            "Opportunity",
+            {
+                "Id": client_id,
+                "Name": opty_name,
+                "Account Id": aid,
+                "Primary Organization": "Default Organization",
+                "Primary Organization Id": "0-R9NH",
+            },
+            list_key="ListOfBase Opportunity",
+            username=login,
+            password=login,
+        )
+        oid = res.get("PrimaryRowId") or client_id
+        # Confirm readable
+        try:
+            got = _client.execute(
+                f"Opportunity/Opportunity/{urllib.parse.quote(oid)}?fields=Id,Name,Account%20Id",
+                username=login,
+                password=login,
+                entity="Opportunity",
+            )
+            oid = got.get("Id") or oid
+            opty_name = got.get("Name") or opty_name
+        except SiebelRestError:
+            pass
+        draft.update(
+            {
+                "account_id": aid,
+                "account_name": aname,
+                "opty_id": oid,
+                "opty_name": opty_name,
+                "product_id": prod["id"],
+                "product_name": prod["name"],
+                "product_price": prod["price"],
+                "via": "eai-rest",
+                "step": "await_convert_quote",
+            }
+        )
+        return {
+            "ok": True,
+            "opty_id": oid,
+            "opty_name": opty_name,
+            "account_name": aname,
+            "product": prod,
+            "via": "eai-rest",
+        }
+    except SiebelRestError as e:
+        logger.warning("EAI Opportunity create failed: %s", e)
+        if not _sql_ready():
+            return {
+                "ok": False,
+                "error": (
+                    f"REST/EAI Opportunity create failed ({e.siebel_code or e.status_code}). "
+                    f"{e.explanation}"
+                ),
+            }
+    # SQL fallback only when sqlplus+DB available
     postn = _postn_for(login)
     oid = f"1-LABO{uuid.uuid4().hex[:7].upper()}"
-    sql = f"""
+    try:
+        out = _sql(
+            f"""
 SET DEFINE OFF
 INSERT INTO SIEBEL.S_OPTY (
   ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
@@ -326,34 +412,13 @@ INSERT INTO SIEBEL.S_OPTY (
   'N', 'N', 'USD', 'Open', '{aid}', '{postn}',
   {float(prod['price'])}, 50, 'N'
 );
-INSERT INTO SIEBEL.S_OPTY_BU (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  BU_ID, OPTY_ID, OPTY_INACTIVE_FLG, OPTY_NAME, SUM_COMMIT_FLG, SYNC_STATUS_CD,
-  SUM_COST_AMT, SUM_DOWNSIDE_AMT, SUM_EFFECTIVE_DT, SUM_MARGIN_AMT, SUM_REVN_AMT, SUM_UPSIDE_AMT, SUM_WIN_PROB
-) VALUES (
-  '{oid}B', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  '0-R9NH', '{oid}', 'N', '{_esc(opty_name)[:100]}', 'N', 'SYNC_ON',
-  0, 0, TRUNC(SYSDATE), 0, {float(prod['price'])}, 0, 50
-);
-INSERT INTO SIEBEL.S_OPTY_POSTN (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  COMMITTED_FLG, EST_CMPNS_FLG, FCST_CLS_DT, FCST_PROB, FCST_REVN,
-  OPTY_BU_ID, OPTY_CLOSED_FLG, OPTY_ID, OPTY_INACTIVE_FLG, OPTY_NAME,
-  POSITION_ID, PRIORITY_FLG, ROW_STATUS, SUM_COMMIT_FLG,
-  CREDIT_ALLC_PCT, FCST_REVN_CURCY_CD, STATUS, SUM_REVN_AMT, SUM_WIN_PROB, SUM_EFFECTIVE_DT
-) VALUES (
-  '{oid}P', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  'N', 'N', TRUNC(SYSDATE), 50, {float(prod['price'])},
-  '0-R9NH', 'N', '{oid}', 'N', '{_esc(opty_name)[:100]}',
-  '{postn}', 'N', 'N', 'N',
-  100, 'USD', 'ASSIGNED', {float(prod['price'])}, 50, TRUNC(SYSDATE)
-);
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
     if "ORA-" in out.upper() and "COMMIT" not in out.upper():
-        logger.error("create opty SQL error: %s", out[-500:])
         return {"ok": False, "error": out[-300:]}
     draft.update(
         {
@@ -364,6 +429,7 @@ EXIT
             "product_id": prod["id"],
             "product_name": prod["name"],
             "product_price": prod["price"],
+            "via": "sql",
             "step": "await_convert_quote",
         }
     )
@@ -371,16 +437,113 @@ EXIT
 
 
 def _auto_quote(draft: Dict[str, Any], login: str) -> Dict[str, Any]:
-    qid = f"1-LABQ{uuid.uuid4().hex[:7].upper()}"
-    qnum = f"LAB-Q-{uuid.uuid4().hex[:6].upper()}"
-    qi = f"{qid}I"
     pl_name = (draft.get("price_list_name") or _PRICE_LIST_NAME).strip()
     pl_id = _PRICE_LIST_ID
     if "simple" in pl_name.lower() and "standard" not in pl_name.lower():
-        # classroom only has Standard Telecom — map Simple → Standard
         pl_name = _PRICE_LIST_NAME
+    qname = (draft.get("opty_name") or "Lab Quote").strip()
+    # Working classroom pattern: client Id + Name + Account Id + Price List NAME
+    # (Price List Id / missing Id → SBL-DAT-00215 or SBL-EAI-04397).
+    last_err: Optional[SiebelRestError] = None
+    res: Dict[str, Any] = {}
+    qid = ""
+    for _attempt in range(3):
+        client_id = f"1-Q{uuid.uuid4().hex[:8].upper()}"
+        fields = {
+            "Id": client_id,
+            "Name": qname,
+            "Account Id": draft.get("account_id") or "",
+            "Price List": pl_name,
+        }
+        fields = {k: v for k, v in fields.items() if v}
+        try:
+            res = _client.eai_upsert(
+                "Base Quote",
+                "Quote",
+                fields,
+                list_key="ListOfBase Quote",
+                username=login,
+                password=login,
+            )
+            qid = str(res.get("PrimaryRowId") or client_id).strip()
+            if qid:
+                break
+        except SiebelRestError as e:
+            last_err = e
+            logger.info("EAI Quote attempt %s failed: %s", _attempt + 1, e)
+            continue
+    try:
+        if not qid:
+            raise last_err or SiebelRestError(500, "Quote upsert returned no PrimaryRowId")
+        line_id = f"1-L{uuid.uuid4().hex[:7].upper()}"
+        # Link Opportunity + product line in a second upsert (best-effort)
+        link_fields: Dict[str, Any] = {
+            "Id": qid,
+            "Name": qname,
+            "Account Id": draft.get("account_id") or "",
+            "Price List": pl_name,
+        }
+        if draft.get("opty_id"):
+            link_fields["Opportunity Id"] = draft["opty_id"]
+        link_fields["ListOfQuote Item"] = {
+            "Quote Item": {
+                "Id": line_id,
+                "Product Id": draft.get("product_id") or _DEFAULT_PRODUCT["id"],
+                "Product": draft.get("product_name") or _DEFAULT_PRODUCT["name"],
+                "Quantity Requested": "1",
+                "Line Number": "1",
+            }
+        }
+        try:
+            _client.eai_upsert(
+                "Base Quote",
+                "Quote",
+                link_fields,
+                list_key="ListOfBase Quote",
+                username=login,
+                password=login,
+            )
+        except SiebelRestError as link_err:
+            logger.info("Quote link/line upsert skipped: %s", link_err)
+        for wf in (
+            "SIS OM Auto Quote",
+            "CUT Opportunity To Quote Process",
+            "ISS Order Management - Auto Quote",
+        ):
+            try:
+                _client.run_workflow(wf, draft.get("opty_id") or qid, username=login, password=login)
+            except SiebelRestError:
+                continue
+        draft.update(
+            {
+                "quote_id": qid,
+                "quote_num": qid,
+                "quote_item_id": line_id,
+                "price_list_id": pl_id,
+                "price_list_name": pl_name,
+                "via": "eai-rest",
+                "step": "await_verify_quote",
+            }
+        )
+        return {"ok": True, "quote_id": qid, "quote_num": qid, "via": "eai-rest"}
+    except SiebelRestError as e:
+        logger.warning("EAI Quote create failed: %s", e)
+        if not _sql_ready():
+            return {
+                "ok": False,
+                "error": (
+                    f"REST/EAI Quote create failed ({e.siebel_code or e.status_code}). "
+                    f"{e.explanation}"
+                ),
+            }
+    # SQL fallback
+    qid = f"1-LABQ{uuid.uuid4().hex[:7].upper()}"
+    qnum = f"LAB-Q-{uuid.uuid4().hex[:6].upper()}"
+    qi = f"{qid}I"
     price = float(draft.get("product_price") or 60)
-    sql = f"""
+    try:
+        out = _sql(
+            f"""
 SET DEFINE OFF
 INSERT INTO SIEBEL.S_DOC_QUOTE (
   ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
@@ -389,17 +552,10 @@ INSERT INTO SIEBEL.S_DOC_QUOTE (
   TARGET_OU_ID, OPTY_ID, PRI_LST_ID, STAT_CD, CURCY_CD, DESC_TEXT
 ) VALUES (
   '{qid}', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  'N', '0-R9NH', 'Y', '{_esc(draft.get("opty_name") or "Lab Quote")}', 'N', 'N',
+  'N', '0-R9NH', 'Y', '{_esc(qname)}', 'N', 'N',
   'N', '{qnum}', 1, 'N', 'N',
   '{draft["account_id"]}', '{draft["opty_id"]}', '{pl_id}', 'In Progress', 'USD',
   'Lab Auto Quote via Ph2AI chat by {_esc(login)}'
-);
-INSERT INTO SIEBEL.S_DOC_QUOTE_BU (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  BU_ID, DOC_QTE_NUM, DOC_QTE_REV_NUM, DOC_QUOTE_ID, DOC_QUOTE_NAME
-) VALUES (
-  '{qid}B', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  '0-R9NH', '{qnum}', 1, '{qid}', '{_esc((draft.get("opty_name") or "Lab")[:50])}'
 );
 INSERT INTO SIEBEL.S_QUOTE_ITEM (
   ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
@@ -414,7 +570,9 @@ INSERT INTO SIEBEL.S_QUOTE_ITEM (
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
     if "ORA-" in out and "COMMIT" not in out:
         return {"ok": False, "error": out[-300:]}
     draft.update(
@@ -424,6 +582,7 @@ EXIT
             "quote_item_id": qi,
             "price_list_id": pl_id,
             "price_list_name": pl_name,
+            "via": "sql",
             "step": "await_verify_quote",
         }
     )
@@ -431,15 +590,62 @@ EXIT
 
 
 def _auto_order(draft: Dict[str, Any], login: str) -> Dict[str, Any]:
-    oid = f"1-LABR{uuid.uuid4().hex[:7].upper()}"
-    onum = f"LAB-O-{uuid.uuid4().hex[:6].upper()}"
-    oi = f"{oid}I"
-    postn = _postn_for(login)
-    price = float(draft.get("product_price") or 60)
-    sql = f"""
+    quote_id = draft.get("quote_id") or ""
+    # Classroom BS (if delivered on siebelvm) — try before stock workflows
+    for method, args in (
+        ("AutoOrderFromQuote", {"Quote Id": quote_id, "QuoteId": quote_id}),
+        ("AutoOrderFromQuote", {"Object Id": quote_id}),
+    ):
+        try:
+            res = _client.invoke_service(
+                "TRAIN26 Chat OM Service",
+                method,
+                args,
+                username=login,
+                password=login,
+            )
+            oid = (
+                (res.get("Order Id") if isinstance(res, dict) else None)
+                or (res.get("OrderId") if isinstance(res, dict) else None)
+                or (res.get("PrimaryRowId") if isinstance(res, dict) else None)
+            )
+            if oid:
+                draft.update(
+                    {
+                        "order_id": str(oid),
+                        "order_num": str(res.get("Order Number") or res.get("OrderNum") or oid),
+                        "step": "await_verify_order",
+                        "via": "train26-bs",
+                    }
+                )
+                return {"ok": True, "order_id": str(oid), "order_num": draft["order_num"]}
+        except SiebelRestError as e:
+            logger.info("TRAIN26 AutoOrderFromQuote not available: %s", e)
+            break
+    # Try stock Quote→Order workflows via REST Business Service
+    for wf in (
+        "CUT eSales - Quote To Order Process",
+        "ISS Order Management - Quote to Order",
+        "SIS OM Quote To Order Process",
+        "Quote To Order",
+        "Auto Order",
+    ):
+        try:
+            _client.run_workflow(wf, quote_id, username=login, password=login)
+        except SiebelRestError:
+            continue
+    if _sql_ready():
+        oid = f"1-LABR{uuid.uuid4().hex[:7].upper()}"
+        onum = f"LAB-O-{uuid.uuid4().hex[:6].upper()}"
+        oi = f"{oid}I"
+        postn = _postn_for(login)
+        price = float(draft.get("product_price") or 60)
+        try:
+            out = _sql(
+                f"""
 SET DEFINE OFF
 UPDATE SIEBEL.S_DOC_QUOTE SET STAT_CD='Order Placed', MODIFICATION_NUM=MODIFICATION_NUM+1, LAST_UPD=SYSDATE
- WHERE ROW_ID='{draft["quote_id"]}';
+ WHERE ROW_ID='{quote_id}';
 INSERT INTO SIEBEL.S_ORDER (
   ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
   ACTIVE_FLG, ALW_PART_SHIP_FLG, APPROVED_FLG, AUTO_RECV_FLG, BILLABLE_FLG, BU_ID,
@@ -455,13 +661,7 @@ INSERT INTO SIEBEL.S_ORDER (
   'N','N','N','N','N','Sales',
   '{onum}', '0-D14E', 'N','N','N', 1,
   'N','N','N','N',
-  '{draft["account_id"]}', '{draft["price_list_id"]}', '{draft["quote_id"]}', 'Open', SYSDATE, 'USD', '{postn}'
-);
-INSERT INTO SIEBEL.S_ORDER_BU (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  BU_ID, ORDER_CAT_CD, ORDER_ID, ORDER_NUM
-) VALUES (
-  '{oid}B', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0', '0-R9NH', 'Sales', '{oid}', '{onum}'
+  '{draft["account_id"]}', '{draft.get("price_list_id") or _PRICE_LIST_ID}', '{quote_id}', 'Open', SYSDATE, 'USD', '{postn}'
 );
 INSERT INTO SIEBEL.S_ORDER_ITEM (
   ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
@@ -469,30 +669,212 @@ INSERT INTO SIEBEL.S_ORDER_ITEM (
   DISCNT_SRC_CD, DISPLAY_FLG, EXCL_PRICING_FLG, HOLD_FLG, LATE_FLG, LN_NUM, LOANER_FLG,
   ORDER_ID, OVERALL_DIM_FLG, OVRD_REPRICE_FLG, PROCESSED_FLG, PROMO_ITEM_FLG, ROLLUP_FLG,
   SHIP_COMPLETE_FLG, SHIP_TOGETHER_FLG, SINGLE_SRC_FLG, SOLN_VALID_FLG, WRNTY_RCVR_FLG,
-  PROD_ID, QTY_REQ, UNIT_PRI, STATUS_CD, ROOT_ORDER_ITEM_ID, QUOTE_ITEM_ID
+  PROD_ID, QTY_REQ, UNIT_PRI, STATUS_CD, ROOT_ORDER_ITEM_ID
 ) VALUES (
   '{oi}', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
   'Y','N','Y','N','N','N',
   'None','Y','N','N','N', 1, 'N',
   '{oid}', 'N','N','N','N','N',
   'N','N','N','Y','N',
-  '{draft["product_id"]}', 1, {price}, 'Open', '{oi}', '{draft["quote_item_id"]}'
+  '{draft["product_id"]}', 1, {price}, 'Open', '{oi}'
 );
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
-    if "ORA-" in out and "COMMIT" not in out:
-        return {"ok": False, "error": out[-300:]}
-    draft.update({"order_id": oid, "order_num": onum, "order_item_id": oi, "step": "await_verify_order"})
-    return {"ok": True, "order_id": oid, "order_num": onum}
+            )
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+        if "ORA-" in out and "COMMIT" not in out:
+            return {"ok": False, "error": out[-300:]}
+        draft.update({"order_id": oid, "order_num": onum, "order_item_id": oi, "step": "await_verify_order"})
+        return {"ok": True, "order_id": oid, "order_num": onum}
+    return {
+        "ok": False,
+        "error": (
+            "Auto Order is not available over REST yet (Order Integration Object lacks a REST user key; "
+            "stock Quote→Order workflows do not create an order from chat). "
+            f"Open Quote `{quote_id}` in Siebel UI and click **Auto Order**, "
+            "or deliver Business Service **TRAIN26 Chat OM Service.AutoOrderFromQuote**."
+        ),
+    }
 
 
 def _complete_and_asset(draft: Dict[str, Any], login: str) -> Dict[str, Any]:
+    """Classroom sequence: line Complete → header Complete → Auto Asset."""
+    oid = (draft.get("order_id") or "").strip()
+    oi = (draft.get("order_item_id") or "").strip()
+    aname = f"{draft.get('account_name') or 'Lab'} - {draft.get('product_name') or 'Product'}"
+
+    # 1) Prefer REST: Complete line item, then order header, then Auto Asset workflows
+    if oid:
+        rest_errs: List[str] = []
+        # Resolve line item id if missing (GET Order Items child)
+        if not oi:
+            try:
+                kids = _client.execute(
+                    f"Order Entry - Orders/Order Entry - Orders/{urllib.parse.quote(oid)}/Order Entry - Line Items",
+                    method="GET",
+                    username=login,
+                    password=login,
+                    entity="Order",
+                )
+                items = kids.get("items") if isinstance(kids, dict) else None
+                if isinstance(items, dict):
+                    items = [items]
+                if isinstance(items, list) and items:
+                    oi = str(items[0].get("Id") or "").strip()
+                    draft["order_item_id"] = oi
+            except SiebelRestError as e:
+                rest_errs.append(f"list lines: {e.siebel_code or e.status_code}")
+
+        # Line item → Complete (must happen before header / Auto Asset)
+        if oi:
+            for path in (
+                f"Order Entry - Orders/Order Entry - Orders/{urllib.parse.quote(oid)}/Order Entry - Line Items/{urllib.parse.quote(oi)}",
+                f"Order Entry - Line Items/Order Entry - Line Items/{urllib.parse.quote(oi)}",
+            ):
+                try:
+                    _client.execute(
+                        path,
+                        method="PUT",
+                        body={"Status": "Complete"},
+                        username=login,
+                        password=login,
+                        entity="Order Item",
+                    )
+                    break
+                except SiebelRestError as e:
+                    rest_errs.append(f"line Complete: {e.siebel_code or e.status_code}")
+        else:
+            rest_errs.append("no order line id")
+
+        # Order header → Complete
+        for path in (
+            f"Order Entry - Orders/Order Entry - Orders/{urllib.parse.quote(oid)}",
+            f"Order/Order/{urllib.parse.quote(oid)}",
+        ):
+            try:
+                _client.execute(
+                    path,
+                    method="PUT",
+                    body={"Status": "Complete"},
+                    username=login,
+                    password=login,
+                    entity="Order",
+                )
+                break
+            except SiebelRestError as e:
+                rest_errs.append(f"header Complete: {e.siebel_code or e.status_code}")
+
+        # Auto Asset workflows / BS (only meaningful after Complete)
+        for method, args in (
+            ("CompleteOrderAndAssets", {"Order Id": oid, "OrderId": oid}),
+            ("CompleteOrderAndAssets", {"Object Id": oid}),
+        ):
+            try:
+                res = _client.invoke_service(
+                    "TRAIN26 Chat OM Service",
+                    method,
+                    args,
+                    username=login,
+                    password=login,
+                )
+                asset_id = ""
+                if isinstance(res, dict):
+                    asset_id = str(
+                        res.get("Asset Id") or res.get("AssetId") or res.get("PrimaryRowId") or ""
+                    )
+                if asset_id:
+                    draft.update(
+                        {
+                            "asset_id": asset_id,
+                            "asset_num": str(res.get("Asset Number") or res.get("AssetNum") or asset_id),
+                            "asset_name": aname,
+                            "step": "done",
+                            "via": "train26-bs",
+                        }
+                    )
+                    return {
+                        "ok": True,
+                        "asset_id": asset_id,
+                        "asset_num": draft["asset_num"],
+                        "asset_name": aname,
+                    }
+            except SiebelRestError as e:
+                logger.info("TRAIN26 CompleteOrderAndAssets not available: %s", e)
+                break
+
+        for wf in (
+            "SIS OM Generate Asset Process",
+            "SIS OM Order to Asset Process",
+            "ISS Order Management - Auto Asset",
+            "Auto Asset",
+            "CUT Order To Asset Process",
+        ):
+            try:
+                _client.run_workflow(wf, oid, username=login, password=login)
+            except SiebelRestError:
+                continue
+
+        # Read back assets under account
+        try:
+            assets = _client.query_assets_by_account(
+                draft.get("account_name") or draft.get("account_id") or "",
+                username=login,
+                password=login,
+            )
+            if assets:
+                # Prefer newest / matching product name
+                pick = assets[0]
+                for a in assets:
+                    nm = (a.get("Name") or a.get("Product Name") or "").lower()
+                    if (draft.get("product_name") or "").lower()[:12] in nm:
+                        pick = a
+                        break
+                draft.update(
+                    {
+                        "asset_id": pick.get("Id"),
+                        "asset_num": pick.get("Serial Number") or pick.get("Id"),
+                        "asset_name": pick.get("Name") or pick.get("Product Name") or aname,
+                        "step": "done",
+                        "via": "rest-complete-autoasset",
+                    }
+                )
+                return {
+                    "ok": True,
+                    "asset_id": draft["asset_id"],
+                    "asset_num": draft["asset_num"],
+                    "asset_name": draft["asset_name"],
+                }
+        except Exception as e:
+            rest_errs.append(f"asset query: {e}")
+
+        if not _sql_ready():
+            detail = "; ".join(rest_errs[-4:]) if rest_errs else "no asset found after Complete"
+            return {
+                "ok": False,
+                "error": (
+                    "Tried REST Complete (line → header) then Auto Asset. "
+                    f"{detail}. "
+                    f"In Siebel UI on Order `{oid}`: set **line Status = Complete**, then "
+                    "**header Status = Complete**, then run **Auto Asset** "
+                    "(assets appear under the Account)."
+                ),
+            }
+
+    if not _sql_ready():
+        return {
+            "ok": False,
+            "error": (
+                "Need an Order Id first (Auto Order from Quote, or paste `Order Id: …`). "
+                "Then: line Complete → header Complete → Auto Asset."
+            ),
+        }
     aid = f"1-LABS{uuid.uuid4().hex[:7].upper()}"
     anum = f"LAB-AST-{uuid.uuid4().hex[:6].upper()}"
-    aname = f"{draft.get('account_name') or 'Lab'} - {draft.get('product_name') or 'Product'}"
-    sql = f"""
+    try:
+        out = _sql(
+            f"""
 SET DEFINE OFF
 UPDATE SIEBEL.S_ORDER_ITEM SET STATUS_CD='Complete', PROCESSED_FLG='Y',
   MODIFICATION_NUM=MODIFICATION_NUM+1, LAST_UPD=SYSDATE
@@ -513,23 +895,12 @@ INSERT INTO SIEBEL.S_ASSET (
   'N','N', '{_esc(aname)[:100]}', 'Active', '{draft["product_id"]}', '{draft["account_id"]}',
   '{draft["order_id"]}', SYSDATE, '{anum}', '{aid}', '{_postn_for(login)}'
 );
-INSERT INTO SIEBEL.S_ASSET_BU (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  ASSET_ID, ASSET_NUM, BU_ID
-) SELECT '{aid}B', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0', '{aid}', '{anum}', '0-R9NH'
-FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM SIEBEL.S_ASSET_BU WHERE ASSET_ID='{aid}' AND BU_ID='0-R9NH');
-INSERT INTO SIEBEL.S_ASSET_POSTN (
-  ROW_ID, CREATED, CREATED_BY, LAST_UPD, LAST_UPD_BY, MODIFICATION_NUM, CONFLICT_ID,
-  ASSET_ID, ASSET_NUM, POSITION_ID, ASGN_DNRM_FLG, ASGN_MANL_FLG, ASGN_SYS_FLG
-) SELECT '{aid}P', SYSDATE, '0-1', SYSDATE, '0-1', 0, '0',
-  '{aid}', '{anum}', '{_postn_for(login)}', 'N', 'Y', 'N'
-FROM DUAL WHERE NOT EXISTS (
-  SELECT 1 FROM SIEBEL.S_ASSET_POSTN WHERE ASSET_ID='{aid}' AND POSITION_ID='{_postn_for(login)}'
-);
 COMMIT;
 EXIT
 """
-    out = _sql(sql)
+        )
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
     if "ORA-" in out and "COMMIT" not in out:
         return {"ok": False, "error": out[-300:]}
     draft.update({"asset_id": aid, "asset_num": anum, "asset_name": aname, "step": "done"})
@@ -706,10 +1077,31 @@ def process_o2c_message(message: str, login: str) -> Dict[str, Any]:
                 "engine": "o2c-assistant",
                 "action_taken": "o2c_ask_submit_quote",
             }
+        # Allow paste: Order Id from Siebel UI Auto Order
+        _parse_fields(msg, draft)
+        if draft.get("order_id") and not _yes(msg):
+            draft["step"] = "await_verify_order"
+            draft.setdefault("order_num", draft["order_id"])
+            _save_draft(login, draft)
+            return {
+                "reply": (
+                    f"Using Order `{draft['order_id']}` from Siebel UI.\n\n"
+                    "Verify the order looks good?\n- **Yes** / **No**"
+                ),
+                "active_user": login,
+                "mode": "lab",
+                "engine": "o2c-assistant",
+                "action_taken": "o2c_order_from_ui",
+                "data": draft,
+            }
         o = _auto_order(draft, login)
         if not o.get("ok"):
             return {
-                "reply": f"Auto Order failed: `{o.get('error')}`. Say **Yes** to retry.",
+                "reply": (
+                    f"Auto Order from chat failed: `{o.get('error')}`\n\n"
+                    f"In Siebel UI: open Quote `{draft.get('quote_id')}` → **Auto Order**, "
+                    "then paste here: `Order Id: 1-XXXX` (I'll continue with Complete → Auto Asset)."
+                ),
                 "active_user": login,
                 "mode": "lab",
                 "engine": "o2c-assistant",
@@ -752,8 +1144,8 @@ def process_o2c_message(message: str, login: str) -> Dict[str, Any]:
         _save_draft(login, draft)
         return {
             "reply": (
-                f"Order **{draft['order_num']}** verified.\n\n"
-                "Submit the order? This will:\n"
+                f"Order **{draft.get('order_num') or draft.get('order_id')}** verified.\n\n"
+                "Submit Complete + Auto Asset? This will:\n"
                 "1. Set line item status → **Complete**\n"
                 "2. Set order header → **Complete**\n"
                 "3. Trigger **Auto Asset** under the account\n\n"

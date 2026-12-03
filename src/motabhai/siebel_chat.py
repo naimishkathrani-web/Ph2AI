@@ -730,7 +730,75 @@ def process_chat_message(
                 "engine": "o2c-assistant",
             }
 
-    # 2d. Product / marketing curriculum (classroom coach — same agendas as Lab)
+    # 2d. Update Account BEFORE curriculum — account names may contain "Ph2AI" etc.
+    # Accept "Update account Alpha ... description to X" OR chip-style "Update Alpha ... description ..."
+    if "update" in msg and ("description" in msg or "account" in msg) and (
+        "account" in msg or "alpha" in msg or "coral" in msg
+    ):
+        target = "Alpha Telecom Ph2AI Demo"
+        new_desc = "Testing security boundary"
+        m = re.search(
+            r"update\s+(?:account\s+)?['\"]?([\w\s-]+?)['\"]?\s+description(?:\s+to)?\s+['\"]?([\w\s\.,-]+)['\"]?$",
+            msg,
+        )
+        if m:
+            target = m.group(1).strip()
+            if "alpha" in target.lower():
+                target = "Alpha Telecom Ph2AI Demo"
+            elif "coral" in target.lower():
+                target = "Coral Coast Hotels"
+            new_desc = m.group(2).strip()
+        elif "alpha" in msg:
+            target = "Alpha Telecom Ph2AI Demo"
+        elif "coral" in msg:
+            target = "Coral Coast Hotels"
+
+        result = execute_siebel_tool(
+            "update_account_description",
+            {"account_name": target, "description": new_desc},
+            username=user,
+            password=user,
+        )
+        if not result.get("ok"):
+            summary = result.get("summary") or "Update was blocked by Siebel."
+            code = result.get("siebel_code") or ""
+            if "SBL-APS-00802" in summary or code == "SBL-APS-00802":
+                return {
+                    "reply": (
+                        f"**Siebel could not save the Account update right now** (`SBL-APS-00802`).\n\n"
+                        "This is usually a temporary write/workspace lock on the server — not the Options 3/4 "
+                        "position-visibility lesson.\n\n"
+                        f"**Try next:**\n"
+                        f"1. Retry in a minute, or update **Description** in Call Center UI as `{user}`.\n"
+                        f"2. For the visibility demo, switch to **Opt 4 · John** and try updating Alpha — "
+                        f"a true denial looks like **SBL-DAT-00409 / Access Denied**.\n\n"
+                        f"_Detail:_ {summary}"
+                    ),
+                    "active_user": user,
+                    "active_persona": persona_label,
+                    "action_taken": "write_blocked",
+                    "data": result,
+                }
+            return {
+                "reply": (
+                    f"**Siebel Security Policy Enforced for {persona_label}:**\n\n"
+                    f"{summary}\n\n"
+                    "SalesRep Ronny owns West sales accounts; Care Rep John cannot update them, and vice versa for care-owned data."
+                ),
+                "active_user": user,
+                "active_persona": persona_label,
+                "action_taken": "permission_denied",
+                "data": result,
+            }
+        return {
+            "reply": f"**{result.get('summary')}**\n\nUpdated Description: *\"{new_desc}\"*",
+            "active_user": user,
+            "active_persona": persona_label,
+            "action_taken": "update_account",
+            "data": result,
+        }
+
+    # 2e. Product / marketing curriculum (classroom coach — same agendas as Lab)
     agenda = match_agenda(raw)
     if agenda and agenda not in ("add_contact", "o2c", "opportunity_to_asset", "commercial_spine"):
         return {
@@ -799,13 +867,81 @@ def process_chat_message(
                 "action_taken": "query_contacts_error",
             }
 
-    # 5. Pull service requests under account
-    if any(k in msg for k in ("service request", "service requests", "ticket", "tickets")) or re.search(r"\bsr\b", msg):
+    # 5a. Create Service Request (employee) — before SR query matcher
+    create_sr = re.search(
+        r"(?:create|log|open|file)\s+(?:a\s+)?(?:service\s*request|sr|ticket)\b",
+        msg,
+    )
+    if create_sr and user != "TRAINEE12":
+        from motabhai.siebel_tools import _resolve_account_id
+
+        target_acct = "Alpha Telecom Ph2AI Demo"
+        if "coral" in msg:
+            target_acct = "Coral Coast Hotels"
+        elif "alpha" in msg:
+            target_acct = "Alpha Telecom Ph2AI Demo"
+        else:
+            m = re.search(
+                r"(?:for|under|on)\s+['\"]?([\w\s&-]+?)['\"]?(?:\s*:|\s+about|\s+regarding|$)",
+                msg,
+            )
+            if m:
+                extracted = m.group(1).strip()
+                if "coral" in extracted.lower():
+                    target_acct = "Coral Coast Hotels"
+                elif "alpha" in extracted.lower():
+                    target_acct = "Alpha Telecom Ph2AI Demo"
+                else:
+                    target_acct = extracted
+        desc_m = re.search(r":\s*(.+)$", raw)
+        description = (desc_m.group(1).strip() if desc_m else raw)[:500]
+        abstract = description[:80] if description else "Ph2AI chat Service Request"
+        account_id = _resolve_account_id(target_acct, user, user) or ""
+        result = execute_siebel_tool(
+            "create_service_request",
+            {
+                "abstract": abstract,
+                "description": description,
+                "account_id": account_id,
+            },
+            username=user,
+            password=user,
+        )
+        if result.get("ok"):
+            result["summary"] = (
+                f"{result.get('summary')} Account: **{target_acct}**"
+                + (f" (`{account_id}`)." if account_id else ".")
+            )
+        return {
+            "reply": f"**{persona_label}**\n\n{result.get('summary')}",
+            "active_user": user,
+            "active_persona": persona_label,
+            "action_taken": "create_service_request" if result.get("ok") else "create_sr_failed",
+            "data": result,
+        }
+
+    # 5b. Pull service requests under account
+    if any(
+        k in msg
+        for k in (
+            "service request",
+            "service requests",
+            "ticket",
+            "tickets",
+            "srs under",
+            "sr under",
+        )
+    ) or re.search(r"\bsrs?\b", msg):
         target_acct = "Alpha Telecom Ph2AI Demo"
         m = re.search(r"(?:under|for|in)(?:\s+account)?\s+['\"]?([\w\s-]+?)['\"]?$", msg)
         if m:
             extracted = m.group(1).strip()
-            target_acct = "Alpha Telecom Ph2AI Demo" if "alpha" in extracted.lower() else extracted
+            if "coral" in extracted.lower():
+                target_acct = "Coral Coast Hotels"
+            elif "alpha" in extracted.lower():
+                target_acct = "Alpha Telecom Ph2AI Demo"
+            else:
+                target_acct = extracted
         result = execute_siebel_tool(
             "query_service_requests",
             {"account_name": target_acct},
@@ -868,68 +1004,6 @@ def process_chat_message(
                 "active_persona": persona_label,
                 "action_taken": "error",
             }
-
-    # 8. Update Account (real Siebel visibility / permission boundary)
-    if "update" in msg and "account" in msg:
-        target = "Alpha Telecom Ph2AI Demo"
-        new_desc = "Testing security boundary"
-        m = re.search(
-            r"update\s+account\s+['\"]?([\w\s-]+?)['\"]?\s+description(?:\s+to)?\s+['\"]?([\w\s\.,-]+)['\"]?$",
-            msg,
-        )
-        if m:
-            target = m.group(1).strip()
-            if "alpha" in target.lower():
-                target = "Alpha Telecom Ph2AI Demo"
-            new_desc = m.group(2).strip()
-        elif "alpha" in msg:
-            target = "Alpha Telecom Ph2AI Demo"
-
-        result = execute_siebel_tool(
-            "update_account_description",
-            {"account_name": target, "description": new_desc},
-            username=user,
-            password=user,
-        )
-        if not result.get("ok"):
-            summary = result.get("summary") or "Update was blocked by Siebel."
-            code = result.get("siebel_code") or ""
-            # Workspace / write-lock noise should not look like a position-security demo win
-            if "SBL-APS-00802" in summary or code == "SBL-APS-00802":
-                return {
-                    "reply": (
-                        f"**Siebel could not save the Account update right now** (`SBL-APS-00802`).\n\n"
-                        "This is usually a temporary write/workspace lock on the server — not the Options 3/4 "
-                        "position-visibility lesson.\n\n"
-                        f"**Try next:**\n"
-                        f"1. Retry in a minute, or update **Description** in Call Center UI as `{user}`.\n"
-                        f"2. For the visibility demo, switch to **Opt 4 · John** and try updating Alpha — "
-                        f"a true denial looks like **SBL-DAT-00409 / Access Denied**.\n\n"
-                        f"_Detail:_ {summary}"
-                    ),
-                    "active_user": user,
-                    "active_persona": persona_label,
-                    "action_taken": "write_blocked",
-                    "data": result,
-                }
-            return {
-                "reply": (
-                    f"**Siebel Security Policy Enforced for {persona_label}:**\n\n"
-                    f"{summary}\n\n"
-                    "SalesRep Ronny owns West sales accounts; Care Rep John cannot update them, and vice versa for care-owned data."
-                ),
-                "active_user": user,
-                "active_persona": persona_label,
-                "action_taken": "permission_denied",
-                "data": result,
-            }
-        return {
-            "reply": f"**{result.get('summary')}**\n\nUpdated Description: *\"{new_desc}\"*",
-            "active_user": user,
-            "active_persona": persona_label,
-            "action_taken": "update_account",
-            "data": result,
-        }
 
     # General Fallback
     return {

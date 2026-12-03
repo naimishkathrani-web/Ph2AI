@@ -5,6 +5,7 @@ TRAINEE00–09, Day 2 workbook, TELECOM catalog, Topic 4 marketing.
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 CLASSROOM_CONTEXT = """
@@ -396,8 +397,33 @@ def answer_faq(message: str, login: str = "TRAINEE00") -> Optional[str]:
 
 def match_agenda(message: str) -> Optional[str]:
     m = (message or "").lower()
+    # Do not steal live CRM commands (account names may contain "Ph2AI", "bridge", etc.)
+    operational = (
+        m.startswith("update ")
+        or m.startswith("show ")
+        or m.startswith("list ")
+        or m.startswith("pull ")
+        or m.startswith("get ")
+        or m.startswith("create account ")
+        or m.startswith("help me create")
+        or " description to " in m
+        or re.search(r"\b(my accounts|service request|\bsr\b|contacts under)\b", m)
+    )
+    if operational:
+        return None
     rules = [
-        ("explain_ai_siebel", ("how ai", "ai integrated", "talk to siebel", "inbound rest", "ph2ai", "gemini live")),
+        (
+            "explain_ai_siebel",
+            (
+                "how ai",
+                "ai integrated",
+                "talk to siebel",
+                "inbound rest",
+                "how ai talks",
+                "gemini live",
+                "how this ai",
+            ),
+        ),
         ("marketing_14", ("14-step", "14 step", "marketing admin", "periods", "quota", "wave")),
         ("marketing_setup", ("marketing", "campaign", "golden thread", "target list", "response")),
         ("complex_product", ("complex", "configurable", "configurator", "customizable", "cardinality")),

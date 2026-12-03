@@ -134,19 +134,43 @@ def _summarize_accounts(items: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
+_DEMO_ACCOUNT_IDS = {
+    "alpha telecom ph2ai demo": "1-1DE5",
+    "alpha": "1-1DE5",
+    "ph2ai test account demo": "1-1DDT",
+    "coral coast hotels": "1-EOG",
+}
+
+
 def _resolve_account_id(account_name: str, username: str, password: str) -> Optional[str]:
-    accts = _client.query_accounts(
-        search_spec=f"[Name] = '{account_name}'",
-        page_size=5,
-        username=username,
-        password=password,
-    )
-    if accts:
-        return accts[0].get("Id")
+    name = (account_name or "").strip()
+    if not name:
+        return None
+    # Already a ROW_ID
+    if " " not in name and name[:1].isdigit():
+        return name
+    known = _DEMO_ACCOUNT_IDS.get(name.lower())
+    if known:
+        return known
+    try:
+        accts = _client.query_accounts(
+            search_spec=f"[Name] = '{name.replace(chr(39), chr(39) + chr(39))}'",
+            page_size=5,
+            username=username,
+            password=password,
+        )
+        if accts:
+            return accts[0].get("Id")
+    except Exception:
+        pass
     # Fallback: scan visible accounts for name match
-    for a in _client.query_accounts(page_size=20, username=username, password=password):
-        if (a.get("Name") or "").lower() == account_name.lower() or account_name.lower() in (a.get("Name") or "").lower():
-            return a.get("Id")
+    try:
+        for a in _client.query_accounts(page_size=20, username=username, password=password):
+            an = (a.get("Name") or "")
+            if an.lower() == name.lower() or name.lower() in an.lower():
+                return a.get("Id")
+    except Exception:
+        pass
     return None
 
 
