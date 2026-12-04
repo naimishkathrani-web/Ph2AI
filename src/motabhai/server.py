@@ -326,17 +326,35 @@ def create_app(settings: Settings | None = None):
     app = FastAPI(title="Ph2AI Voice Service", docs_url=None,
                   redoc_url=None, openapi_url=None, lifespan=lifespan)
     from starlette.middleware.cors import CORSMiddleware
+
+    # Training portal (siebeltraining.*) is hosted separately from Ph2AI and posts
+    # cross-origin to /siebel/api/* — browsers preflight POST with Content-Type JSON.
+    siebel_cors_origins = [
+        origin.strip()
+        for origin in os.getenv(
+            "PH2AI_CORS_ORIGINS",
+            "https://siebeltraining.shreejientserv.in,"
+            "http://siebeltraining.shreejientserv.in,"
+            "https://siebelvm.shreejientserv.in,"
+            "http://siebelvm.shreejientserv.in,"
+            "https://ph2ai.shreejientserv.in,"
+            "http://127.0.0.1:8088,"
+            "http://localhost:8088",
+        ).split(",")
+        if origin.strip()
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=siebel_cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "OPTIONS"],
+        allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["*"],
     )
     app.state.registry = registry
     app.state.translation_manager = translation_manager
     app.include_router(sms_router)
-    app.include_router(siebel_router)
+    if siebel_router is not None:
+        app.include_router(siebel_router)
 
     def authorized(value):
         return bool(config.token and value and

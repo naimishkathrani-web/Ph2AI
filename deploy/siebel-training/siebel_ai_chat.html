@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Siebel AI — Gemini Assistant</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/training.css">
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --ink: #1f2937;
+      --muted: #64748b;
+      --line: #e2e8f0;
+      --accent: #1a73e8;
+      --accent-soft: #e8f0fe;
+      --user-bubble: #1a73e8;
+      --ai-bubble: #ffffff;
+      --chip: #f1f5f9;
+      --ok: #34a853;
+      --shadow: 0 10px 40px rgba(15, 23, 42, 0.08);
+      --radius: 24px;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+    }
+    body {
+      font-family: "Google Sans", Inter, system-ui, sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(1200px 600px at 10% -10%, #dbeafe 0%, transparent 55%),
+        radial-gradient(900px 500px at 100% 0%, #f3e8ff 0%, transparent 50%),
+        linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+      display: flex;
+      flex-direction: column;
+    }
+    .top-header {
+      flex-shrink: 0;
+      background: rgba(255,255,255,0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 15px;
+    }
+    .live-dot {
+      width: 9px; height: 9px; border-radius: 50%;
+      background: var(--ok);
+      box-shadow: 0 0 0 4px rgba(52,168,83,0.18);
+    }
+    .chat-shell {
+      flex: 1;
+      min-height: 0;
+      width: min(920px, 100%);
+      margin: 12px auto;
+      padding: 0 16px 12px;
+      display: flex;
+      flex-direction: column;
+    }
+    .chat-card {
+      flex: 1;
+      min-height: 0;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .mode-bar {
+      flex-shrink: 0;
+      padding: 14px 18px 10px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(180deg, #fff, #fbfdff);
+    }
+    .mode-tabs {
+      display: flex;
+      background: #f1f5f9;
+      border-radius: 999px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .mode-tab {
+      border: 0;
+      background: transparent;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .mode-tab.active {
+      background: #fff;
+      color: var(--accent);
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .identity {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .identity select, .persona-bar .p-tab {
+      font: inherit;
+    }
+    .identity select {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 8px 14px;
+      background: #fff;
+      color: var(--ink);
+      font-weight: 600;
+      font-size: 13px;
+    }
+    .signed-as {
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--accent-soft);
+      color: #174ea6;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+    .persona-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .p-tab {
+      border: 1px solid var(--line);
+      background: #fff;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .p-tab.active {
+      background: var(--accent-soft);
+      border-color: #a8c7fa;
+      color: #174ea6;
+    }
+    .messages-area {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 22px 20px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      background:
+        radial-gradient(600px 200px at 50% 0%, rgba(26,115,232,0.05), transparent 70%);
+    }
+    .c-msg {
+      display: flex;
+      max-width: 85%;
+      animation: rise 0.25s ease;
+    }
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: none; }
+    }
+    .c-msg.user { align-self: flex-end; }
+    .c-msg.ai { align-self: flex-start; }
+    .c-bubble {
+      padding: 12px 16px;
+      border-radius: 18px;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: normal;
+    }
+    .c-msg.ai .c-bubble {
+      background: var(--ai-bubble);
+      border: 1px solid var(--line);
+      border-bottom-left-radius: 6px;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.04);
+      color: var(--ink);
+    }
+    .c-msg.user .c-bubble {
+      background: var(--user-bubble);
+      color: #fff;
+      border-bottom-right-radius: 6px;
+    }
+    .c-msg.system .c-bubble {
+      background: transparent;
+      border: 0;
+      color: var(--muted);
+      font-size: 13px;
+      padding: 4px 0;
+      box-shadow: none;
+    }
+    .footer-dock {
+      flex-shrink: 0;
+      background: #fff;
+      border-top: 1px solid var(--line);
+      z-index: 5;
+    }
+    .status-line {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px 20px 0;
+      min-height: 18px;
+    }
+    .action-pills-bar {
+      padding: 8px 16px 4px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .action-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #94a3b8;
+      white-space: nowrap;
+    }
+    .action-pill {
+      border: 1px solid var(--line);
+      background: var(--chip);
+      color: #334155;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.15s ease;
+    }
+    .action-pill:hover {
+      background: var(--accent-soft);
+      border-color: #a8c7fa;
+      color: #174ea6;
+    }
+    .composer {
+      padding: 8px 16px 14px;
+      background: #fff;
+    }
+    .composer-box {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      padding: 8px 8px 8px 18px;
+      background: #f8fafc;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .composer-box:focus-within {
+      border-color: #a8c7fa;
+      box-shadow: 0 0 0 4px rgba(26,115,232,0.12);
+      background: #fff;
+    }
+    .composer-box input {
+      flex: 1;
+      border: 0;
+      outline: none;
+      background: transparent;
+      font: inherit;
+      font-size: 14px;
+      color: var(--ink);
+      padding: 10px 0;
+      min-width: 0;
+    }
+    .composer-box button.send-btn {
+      flex-shrink: 0;
+      width: 40px;
+      height: 40px;
+      border: 0;
+      border-radius: 50%;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+    }
+    .composer-box button.send-btn:hover { background: #1557b0; }
+    .composer-box button.send-btn:disabled {
+      opacity: 0.45;
+      cursor: wait;
+    }
+    .composer-box button.send-btn svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+    .hint {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #94a3b8;
+      text-align: center;
+    }
+    code {
+      background: #f1f5f9;
+      padding: 1px 6px;
+      border-radius: 6px;
+      font-family: Consolas, ui-monospace, monospace;
+      font-size: 12px;
+      color: #0f766e;
+    }
+    .c-msg.user code {
+      background: rgba(255,255,255,0.2);
+      color: #fff;
+    }
+    h3 { margin: 10px 0 6px; font-size: 14px; }
+    @media (max-width: 640px) {
+      .c-msg { max-width: 94%; }
+      .chat-shell { margin-top: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="top-header">
+    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <a href="index.html" class="btn btn-secondary" style="padding:6px 12px; font-size:13px;">← Course Home</a>
+      <a href="ai_agent_integration.html" class="btn btn-ghost" style="padding:6px 12px; font-size:13px;">Topic 6 Architecture →</a>
+    </div>
+    <div class="brand"><span class="live-dot"></span> Siebel AI · Gemini Lab</div>
+  </header>
+
+  <div class="chat-shell">
+    <div class="chat-card">
+      <div class="mode-bar">
+        <div class="mode-tabs">
+          <button class="mode-tab active" id="modeDemo" onclick="setMode('demo')">Options 3–5 Demo</button>
+          <button class="mode-tab" id="modeLab" onclick="setMode('lab')">Trainee Lab</button>
+        </div>
+        <div class="identity">
+          <div id="demoControls" class="persona-bar">
+            <button class="p-tab active" id="tabT10" onclick="switchPersona('TRAINEE10','SalesRep Ronny')">Opt 3 · Ronny</button>
+            <button class="p-tab" id="tabT11" onclick="switchPersona('TRAINEE11','Care Rep John')">Opt 4 · John</button>
+            <button class="p-tab" id="tabT12" onclick="switchPersona('TRAINEE12','Vodacomm Customer')">Opt 5 · Customer</button>
+          </div>
+          <div id="labControls" style="display:none; align-items:center; gap:10px;">
+            <label for="traineeSelect" style="font-size:12px; color:var(--muted); font-weight:600;">Login</label>
+            <select id="traineeSelect" onchange="switchLabTrainee(this.value)"></select>
+          </div>
+          <span class="signed-as" id="lblSigned">Signed in as TRAINEE10 · Ronny</span>
+        </div>
+      </div>
+
+      <div class="messages-area" id="chatArea"></div>
+      <div class="footer-dock">
+        <div class="status-line" id="statusLine"></div>
+        <div class="action-pills-bar" id="actionPillsBar"></div>
+        <div class="composer">
+          <div class="composer-box">
+            <input type="text" id="txtInput" placeholder="Ask Gemini how to help with Siebel…" onkeypress="if(event.key==='Enter') handleUserSend()">
+            <button type="button" class="send-btn" id="btnSend" onclick="handleUserSend()" title="Send" aria-label="Send">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 19V5M12 5l-6 6M12 5l6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <div class="hint">Composer stays fixed. Create / update / query only — deletes disabled.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Split-host safe defaults: local bridge on co-located labs, otherwise Ph2AI.
+    // Override anytime with window.SIEBEL_CHAT_API / window.SIEBEL_GREETING_API before this script.
+    (function resolveChatEndpoints() {
+      const host = (window.location && window.location.hostname) || '';
+      const local = host === 'localhost' || host === '127.0.0.1';
+      const defaultChat = local
+        ? 'http://127.0.0.1:8088/api/chat'
+        : 'https://ph2ai.shreejientserv.in/siebel/api/chat';
+      window.__PH2AI_CHAT_API = window.SIEBEL_CHAT_API || defaultChat;
+      window.__PH2AI_GREETING_API = window.SIEBEL_GREETING_API
+        || window.__PH2AI_CHAT_API.replace(/\/api\/chat\/?$/, '/api/greeting');
+    })();
+    const CHAT_API = window.__PH2AI_CHAT_API;
+    const GREETING_API = window.__PH2AI_GREETING_API;
+    let mode = 'demo'; // demo | lab
+    let activeUser = 'TRAINEE10';
+    let activeLabel = 'SalesRep Ronny';
+    let busy = false;
+
+    const personaHistories = {
+      TRAINEE10: [{ sender: 'ai', text: 'Loading welcome…' }],
+      TRAINEE11: [{ sender: 'ai', text: 'Loading welcome…' }],
+      TRAINEE12: [{ sender: 'ai', text: 'Loading welcome…' }]
+    };
+
+    const labHistories = {};
+
+    async function loadWelcome(user, forMode) {
+      const fallback = 'Welcome to Siebel AI assistant. How may I help you today?';
+      try {
+        const resp = await fetch(GREETING_API + '?user=' + encodeURIComponent(user) + '&mode=' + encodeURIComponent(forMode || mode));
+        if (resp.ok) {
+          const data = await resp.json();
+          return data.greeting || data.reply || fallback;
+        }
+      } catch (e) { /* offline */ }
+      return fallback;
+    }
+
+    async function refreshWelcome() {
+      const text = await loadWelcome(activeUser, mode);
+      if (mode === 'lab') {
+        labHistories[activeUser] = [{ sender: 'ai', text }];
+      } else {
+        personaHistories[activeUser] = [{ sender: 'ai', text }];
+      }
+      renderChat();
+    }
+
+    const demoPills = {
+      TRAINEE10: [
+        { label: 'Show my accounts', prompt: 'Show my accounts' },
+        { label: 'Contacts under Alpha', prompt: 'Pull contacts under Alpha Telecom' },
+        { label: 'SRs under Alpha', prompt: 'Pull service requests under Alpha' },
+        { label: 'Update Alpha description', prompt: 'Update account Alpha Telecom Ph2AI Demo description to Active West territory account' }
+      ],
+      TRAINEE11: [
+        { label: 'Show my accounts', prompt: 'Show my accounts' },
+        { label: 'Update Alpha (expect denial)', prompt: 'Update account Alpha Telecom Ph2AI Demo description to Test Boundary' },
+        { label: 'SRs under Alpha', prompt: 'Pull service requests under Alpha' }
+      ],
+      TRAINEE12: [
+        { label: 'Billing complaint', prompt: 'I am Naimish (+919876543210), I have a billing issue with my fiber connection' },
+        { label: 'Broadband outage', prompt: 'I am Naimish (+919876543210), my broadband fiber is down' },
+        { label: 'Asset modify', prompt: 'I am Naimish (+919876543210), please modify my broadband asset to upgrade speed' },
+        { label: 'Show my assets', prompt: 'Show my assets under Alpha Telecom Ph2AI Demo' }
+      ]
+    };
+
+    const labPills = [
+      { label: '📣 Marketing setup', prompt: 'Guide me through marketing data setup from Plan to Response. Explain why each step.' },
+      { label: '📦 Simple product', prompt: 'Help me create a simple product (Structure Type None), release it, and price it on Standard Telecom Price List. Explain why each step.' },
+      { label: '🧩 Complex product', prompt: 'Help me create a complex configurable product with relationships. Explain why vs a simple product.' },
+      { label: '👤 Add Contact / Lead', prompt: 'Help me create a new Contact' },
+      { label: '🔁 Opp → Order → Asset', prompt: 'Guide me through Opportunity → Quote → Order → Asset. Explain why each object exists.' },
+      { label: '📚 Catalog foundation', prompt: 'Guide me through catalog foundation: product, release, and Standard Telecom Price List — why each step.' },
+      { label: '🏢 New Account', prompt: 'Help me create a new Account in Siebel. Ask for any missing required fields first.' },
+      { label: '🤖 How AI ↔ Siebel works', prompt: 'Explain end-to-end how this AI is integrated with Siebel for chat and voice.' }
+    ];
+
+    function ensureLabHistory(user) {
+      if (!labHistories[user]) {
+        labHistories[user] = [{ sender: 'ai', text: 'Loading welcome…' }];
+      }
+    }
+
+    function initTraineeSelect() {
+      const sel = document.getElementById('traineeSelect');
+      sel.innerHTML = '';
+      for (let i = 0; i <= 9; i++) {
+        const id = 'TRAINEE' + String(i).padStart(2, '0');
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = id;
+        sel.appendChild(opt);
+      }
+      sel.value = 'TRAINEE00';
+    }
+
+    function setMode(next) {
+      mode = next;
+      document.getElementById('modeDemo').classList.toggle('active', mode === 'demo');
+      document.getElementById('modeLab').classList.toggle('active', mode === 'lab');
+      document.getElementById('demoControls').style.display = mode === 'demo' ? 'flex' : 'none';
+      document.getElementById('labControls').style.display = mode === 'lab' ? 'flex' : 'none';
+      if (mode === 'lab') {
+        activeUser = document.getElementById('traineeSelect').value || 'TRAINEE00';
+        activeLabel = activeUser;
+        ensureLabHistory(activeUser);
+      } else {
+        activeUser = 'TRAINEE10';
+        activeLabel = 'SalesRep Ronny';
+        document.getElementById('tabT10').classList.add('active');
+        document.getElementById('tabT11').classList.remove('active');
+        document.getElementById('tabT12').classList.remove('active');
+      }
+      updateSigned();
+      renderChat();
+      refreshWelcome();
+    }
+
+    function switchPersona(user, label) {
+      mode = 'demo';
+      activeUser = user;
+      activeLabel = label;
+      document.getElementById('tabT10').classList.toggle('active', user === 'TRAINEE10');
+      document.getElementById('tabT11').classList.toggle('active', user === 'TRAINEE11');
+      document.getElementById('tabT12').classList.toggle('active', user === 'TRAINEE12');
+      updateSigned();
+      renderChat();
+      refreshWelcome();
+    }
+
+    function switchLabTrainee(user) {
+      activeUser = user;
+      activeLabel = user;
+      ensureLabHistory(user);
+      updateSigned();
+      renderChat();
+      refreshWelcome();
+    }
+
+    function updateSigned() {
+      const el = document.getElementById('lblSigned');
+      el.textContent = mode === 'lab'
+        ? ('Signed in as ' + activeUser + ' · Lab')
+        : ('Signed in as ' + activeUser + ' · ' + activeLabel);
+      document.getElementById('txtInput').placeholder = mode === 'lab'
+        ? 'Ask about marketing setup, products, accounts…'
+        : ('Type a command for ' + activeLabel + '…');
+    }
+
+    function currentHistory() {
+      if (mode === 'lab') {
+        ensureLabHistory(activeUser);
+        return labHistories[activeUser];
+      }
+      return personaHistories[activeUser] || [];
+    }
+
+    function formatMarkdown(text) {
+      if (!text) return '';
+      let str = String(text).replace(/\\n/g, '\n');
+      return str.split('\n').map(line => {
+        let codeTokens = [];
+        line = line.replace(/`([^`]+)`/g, (_, code) => {
+          codeTokens.push('<code>' + code + '</code>');
+          return '___CODE_TOKEN_' + (codeTokens.length - 1) + '___';
+        });
+        line = line.replace(/^### (.+)$/g, '<h3>$1</h3>');
+        line = line.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        line = line.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+        line = line.replace(/___CODE_TOKEN_(\d+)___/g, (_, idx) => codeTokens[Number(idx)]);
+        return line;
+      }).join('<br>');
+    }
+
+    function appendDomMessage(sender, text) {
+      const area = document.getElementById('chatArea');
+      const msg = document.createElement('div');
+      msg.className = 'c-msg ' + sender;
+      const bubble = document.createElement('div');
+      bubble.className = 'c-bubble';
+      bubble.innerHTML = formatMarkdown(text);
+      msg.appendChild(bubble);
+      area.appendChild(msg);
+      area.scrollTop = area.scrollHeight;
+    }
+
+    function renderChat() {
+      const area = document.getElementById('chatArea');
+      area.innerHTML = '';
+      currentHistory().forEach(item => appendDomMessage(item.sender, item.text));
+      const pillsContainer = document.getElementById('actionPillsBar');
+      pillsContainer.innerHTML = '<span class="action-label">Suggestions</span>';
+      const pills = mode === 'lab' ? labPills : (demoPills[activeUser] || []);
+      pills.forEach(p => {
+        const btn = document.createElement('button');
+        btn.className = 'action-pill';
+        btn.textContent = p.label;
+        btn.onclick = () => sendAction(p.prompt);
+        pillsContainer.appendChild(btn);
+      });
+    }
+
+    function record(sender, text) {
+      currentHistory().push({ sender, text });
+      appendDomMessage(sender, text);
+    }
+
+    function setBusy(on, status) {
+      busy = on;
+      document.getElementById('btnSend').disabled = on;
+      document.getElementById('statusLine').textContent = status || '';
+    }
+
+    function historyPayload() {
+      return currentHistory()
+        .filter(h => h.sender === 'user' || h.sender === 'ai')
+        .slice(-10)
+        .map(h => ({ role: h.sender === 'user' ? 'user' : 'model', text: h.text }));
+    }
+
+    async function sendAction(text) {
+      if (busy || !text) return;
+      record('user', text);
+      const area = document.getElementById('chatArea');
+      area.scrollTop = area.scrollHeight;
+      document.getElementById('txtInput').focus();
+      setBusy(true, mode === 'lab' ? 'Guiding / calling Siebel…' : 'Calling Siebel via Ph2AI bridge…');
+      try {
+        const resp = await fetch(CHAT_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: text,
+            current_user: activeUser,
+            customer_phone: '+919876543210',
+            mode: mode,
+            history: historyPayload()
+          })
+        });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data.active_user && mode === 'demo') activeUser = data.active_user;
+          record('ai', data.reply || '(empty reply)');
+          area.scrollTop = area.scrollHeight;
+          setBusy(false, data.engine ? ('Engine: ' + data.engine) : '');
+          document.getElementById('txtInput').focus();
+          return;
+        }
+      } catch (e) {
+        // fall through
+      }
+      setBusy(false, '');
+      record('ai', 'Ph2AI chat bridge unreachable (`' + CHAT_API + '`). Confirm Ph2AI is up at ph2ai.shreejientserv.in (or start local :8088), then try again. Offline demo tips still work from Topic 6 theory page.');
+      document.getElementById('txtInput').focus();
+    }
+
+    function handleUserSend() {
+      const inp = document.getElementById('txtInput');
+      const val = inp.value.trim();
+      if (!val || busy) return;
+      inp.value = '';
+      sendAction(val);
+    }
+
+    initTraineeSelect();
+    updateSigned();
+    renderChat();
+    refreshWelcome();
+  </script>
+</body>
+</html>
